@@ -346,7 +346,7 @@ test("the preset config parses and covers the built-in agents", async () => {
   const { choose } = await import("../integrations/linear/choose.mjs");
   const pick = (labels) => choose(labels.map((l) => `<label>${l}</label>`).join("\n"), {}, preset);
   assert.equal(pick([]).terminal, null, "starts in Linear's window, not in a terminal someone may not have");
-  assert.deepEqual(pick(["Agent › Pi", "Model › Strong", "Effort › Max"]).args, ["--model", "anthropic/claude-opus-5-5", "--thinking", "max"]);
+  assert.deepEqual(pick(["Agent › Pi", "Model › Strong", "Reasoning › Max"]).args, ["--model", "anthropic/claude-opus-5-5", "--thinking", "max"]);
   assert.deepEqual(pick(["Agent › GitHub Copilot", "Model › Light"]).args, ["--model", "claude-haiku-5.5"]);
   assert.deepEqual(pick(["Agent › Amp", "Model › Strong"]).args, [], "Amp takes no model flag");
 });
@@ -639,7 +639,7 @@ test("the list in Linear's window changes a choice, then starts", async () => {
 
   // A label's effort the list names differently: one Right already changes the line.
   const example = JSON.parse(readFileSync(new URL("../integrations/linear/nook.example.json", import.meta.url), "utf8"));
-  const labelled = ["Agent › Grok", "Model › Strong", "Effort › High"].map((l) => `<label>${l}</label>`).join("\n");
+  const labelled = ["Agent › Grok", "Model › Strong", "Reasoning › High"].map((l) => `<label>${l}</label>`).join("\n");
   for (const side of [RIGHT, LEFT]) {
     const input = new PassThrough();
     Object.assign(input, { isTTY: true, setRawMode() {} });

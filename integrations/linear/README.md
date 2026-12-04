@@ -97,7 +97,7 @@ macOS and Linux.
    {
      "agent": "codex",
      "terminal": "here",
-     "labels": { "agent": "Agent", "model": "Model", "effort": "Effort", "terminal": "Terminal" },
+     "labels": { "agent": "Agent", "model": "Model", "effort": "Reasoning", "terminal": "Terminal" },
      "models": {
        "Light": { "codex": "gpt-6-luna", "claude": "claude-haiku-5-5" },
        "Strong": { "codex": "gpt-6-astra", "claude": "claude-opus-5-5" }
@@ -119,7 +119,7 @@ macOS and Linux.
 | -- | -- | -- |
 | Agent | `Agent` label → the agent of a model label → `--agent` → `"agent"` | `codex` |
 | Model | `Model` label | the agent's own default model |
-| Effort | `Effort` label → the effort in the `Model` label (`Strong · high`) → the tier's effort in `models`; each mapped through `efforts` for the agent | the agent's own default effort |
+| Effort | `Reasoning` label → the effort in the `Model` label (`Strong · high`) → the tier's effort in `models`; each mapped through `efforts` for the agent | the agent's own default effort |
 | Terminal | `Terminal` label → `--terminal` → `"terminal"` | the window Linear opened |
 
 The first line in Linear's window says which agent, model and terminal were
@@ -194,7 +194,7 @@ somewhere you did not mean.
   not offered for it, and an agent without an `effort` entry in
   `agentArgs` gets only its default (except in Orca, which passes the
   effort itself).
-- An `Effort` label works without a `Model` label: the agent keeps its
+- A `Reasoning` label works without a `Model` label: the agent keeps its
   default model and gets the effort. Orca takes `--model <id> --effort
   <effort>` for any agent, with the agent's own effort value from `efforts`;
   it needs a model with the effort.
