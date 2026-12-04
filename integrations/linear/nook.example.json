@@ -9,7 +9,7 @@
   "labels": {
     "agent": "Agent",
     "model": "Model",
-    "effort": "Effort",
+    "effort": "Reasoning",
     "terminal": "Terminal"
   },
   "agents": {
