@@ -13,7 +13,7 @@ export const CONFIG_PATH = join(homedir(), ".linear", "nook.json");
 
 /**
  * The config file, or {} when there is none. Shape:
- * { agent, terminal, open, closeLinearWindow, orca, orcaSurface, wezterm, labels: { agent, model, effort, terminal },
+ * { agent, terminal, open, closeLinearWindow, orca, orcaSurface, wezterm, rex, rexSession, labels: { agent, model, effort, terminal },
  *   agents: { "<label name>": "<command>" }, terminals: { "<label name>": "<terminal>" },
  *   models: { "<label name>": "<id>" | { id, agent } | { "<agent>": "<id>" | { id, effort } } },
  *   agentModels: { "<agent>": ["<id>", ...] }: more models the list in Linear's window offers,
@@ -179,11 +179,11 @@ export function agentModelArgs(agent, { id, effort }, agentArgs = {}) {
 }
 
 /** Terminal names a label can use, and what --terminal calls them. */
-export const TERMINAL_NAMES = { wt: "wt", "windows-terminal": "wt", warp: "warp", wezterm: "wezterm", orca: "orca", here: null, linear: null };
+export const TERMINAL_NAMES = { wt: "wt", "windows-terminal": "wt", warp: "warp", wezterm: "wezterm", rex: "rex", orca: "orca", here: null, linear: null };
 
 /**
  * Where the agent runs, from a label: the label in group `group`, else the one
- * label named like a terminal (Orca, Warp, WezTerm, Windows Terminal). "Here" or
+ * label named like a terminal (Orca, Rex, Warp, WezTerm, Windows Terminal). "Here" or
  * "Linear" keeps the window Linear opened. `terminals` maps other label names
  * to one of those: { "终端窗口": "wt" }. Returns undefined when no label says.
  */
@@ -200,8 +200,8 @@ export function terminalFromLabels(prompt, group, terminals = {}) {
       const mapped = lookup(terminals, inGroup.name);
       throw new Error(
         mapped
-          ? `"terminals" maps ${show(inGroup)} to "${mapped}", which is not a terminal; use orca, warp, wezterm, wt or here`
-          : `Label ${show(inGroup)} is not a terminal; use Orca, Warp, WezTerm, Windows Terminal or Here, or map it in "terminals" in the config`,
+          ? `"terminals" maps ${show(inGroup)} to "${mapped}", which is not a terminal; use orca, rex, warp, wezterm, wt or here`
+          : `Label ${show(inGroup)} is not a terminal; use Orca, Rex, Warp, WezTerm, Windows Terminal or Here, or map it in "terminals" in the config`,
       );
     }
     return result.terminal;
@@ -276,7 +276,7 @@ export function choose(issuePrompt, flags = {}, issueConfig = {}) {
   // Orca opens an agent as a chat or a terminal by its own Chat | CLI setting, unless this picks one.
   const orcaSurface = flags.orcaSurface ?? config.orcaSurface ?? null;
   if (orcaSurface !== null && orcaSurface !== "chat" && orcaSurface !== "terminal") throw new Error(`"orcaSurface" is "${orcaSurface}"; use "chat" or "terminal", or leave it out for Orca's own setting`);
-  return { agent, model, args, preset, terminal, orca: flags.orca ?? config.orca ?? "orca", orcaSurface, wezterm: flags.wezterm ?? config.wezterm ?? "wezterm", open, closeLinearWindow, notes };
+  return { agent, model, args, preset, terminal, orca: flags.orca ?? config.orca ?? "orca", orcaSurface, wezterm: flags.wezterm ?? config.wezterm ?? "wezterm", rex: flags.rex ?? config.rex ?? "rex", rexSession: flags.rexSession ?? config.rexSession ?? "linear", open, closeLinearWindow, notes };
 }
 
 
@@ -327,7 +327,7 @@ export function pickOptions(config = {}, agent = null, terminal = null) {
     agent: [...new Set([...Object.keys(config.agentArgs ?? {}), ...KNOWN_AGENTS])],
     model: [null, ...new Set([...models, ...ids])],
     effort: [null, ...efforts],
-    terminal: ["Here", "Windows Terminal", "Warp", "WezTerm", "Orca"],
+    terminal: ["Here", "Windows Terminal", "Warp", "WezTerm", "Rex", "Orca"],
     preset: agent ? [null, ...Object.keys(presetsOf(config, agent))] : [null],
   };
 }

@@ -7,7 +7,8 @@ with Linear's prompt, in the terminal Linear opens for the script. Nook
 itself knows nothing about Linear: this folder only connects the two.
 
 Tested on Windows. `--terminal wt` and `--terminal warp` are Windows only;
-`--terminal wezterm` and `--terminal orca` work on Windows, macOS and Linux.
+`--terminal wezterm`, `--terminal rex` and `--terminal orca` work on Windows,
+macOS and Linux.
 
 ## Set up once
 
@@ -53,9 +54,20 @@ Tested on Windows. `--terminal wt` and `--terminal warp` are Windows only;
      usually `C:\\Program Files\\WezTerm\\wezterm.exe`). When a WezTerm
      window is open but a new one opens anyway, the new window's first line
      says why.
-   - Windows Terminal and WezTerm open a tab by default. For a window of its
-     own per issue, add `"--open", "window"` (or `"open": "window"` in the
-     config file below). Warp always opens a tab.
+   - To work in [Rex](https://www.superlogical.com/rex), add
+     `"--terminal", "rex"`: the script opens a tab named after the issue
+     (`REE-312`, say) in the Rex session `linear`, and makes that session
+     the first time. Every Rex app connected to this computer's Rex server
+     shows the tab, an iPhone or iPad included, with the agent's status
+     (working, waiting for you, done), so an issue started from Linear can be
+     followed and answered from the phone. `"--rex-session", "<name>"` (or
+     `"rexSession"` in the config file below) uses another session. If Rex
+     is not on PATH, add `"--rex", "<full path to rex>"` (on Windows,
+     usually `C:\\Program Files\\Rex Server\\rex.exe`).
+   - Windows Terminal, WezTerm and Rex open a tab by default. For a window
+     of its own per issue (in Rex, a session of its own), add
+     `"--open", "window"` (or `"open": "window"` in the config file below).
+     Warp always opens a tab.
    - To keep agents in [Orca](https://www.onorca.dev) (its accounts and
      sessions), add `"--terminal", "orca"`: Nook creates the workspace and
      runs its hooks in Linear's window, then
@@ -126,7 +138,7 @@ including case. A group that is not in `labels` is not read.
 | `agent` | any | any agent command: `codex`, `claude`, `gemini`, `grok`, `opencode`, `pi`, `aider`, `amp`, `cursor-agent`, `qwen`, … (lowercased, spaces as `-`: `Cursor Agent` → `cursor-agent`) | `"agents": { "克劳德": "claude" }` |
 | `model` | any, optionally `<model> · <effort>` | a model id as the agent takes it: `Model › gpt-6.1-sol · low` | `"models"`, see below |
 | `effort` | any | `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `"efforts": { "高": "high", "极高": { "codex": "xhigh", "claude": "max" } }` |
-| `terminal` | any | `Orca`, `Warp`, `WezTerm`, `Windows Terminal` (or `wt`), `Here` (or `Linear`: the window Linear opened) | `"terminals": { "终端窗口": "wt" }` |
+| `terminal` | any | `Orca`, `Rex`, `Warp`, `WezTerm`, `Windows Terminal` (or `wt`), `Here` (or `Linear`: the window Linear opened) | `"terminals": { "终端窗口": "wt" }` |
 
 Names are matched without regard to case. Without its group, a single label
 named like a built-in agent or terminal (`Claude`, `Orca`), or like a mapped
@@ -135,7 +147,7 @@ mapped stops the script with an error, so a typo does not start the agent
 somewhere you did not mean.
 
 - **agents** maps a label name to the command that starts the agent.
-- **terminals** maps a label name to `orca`, `warp`, `wezterm`, `wt` or `here`.
+- **terminals** maps a label name to `orca`, `rex`, `warp`, `wezterm`, `wt` or `here`.
   `"terminal"` and `--terminal` take these names too, and the label names
   (`"terminal": "Windows Terminal"`).
 - **models**: a name in it is one of:
@@ -254,15 +266,17 @@ only `模型 › 强`, Codex starts `gpt-6.2-sol` with effort `high` in Orca.
 | Argument | What it does |
 | -- | -- |
 | `--agent <command>` | the default agent, over `"agent"` |
-| `--terminal <name>` | the default terminal, over `"terminal"`: `orca`, `warp`, `wezterm`, `wt` or `here` |
+| `--terminal <name>` | the default terminal, over `"terminal"`: `orca`, `rex`, `warp`, `wezterm`, `wt` or `here` |
 | `--config <file>` | another config file than `~/.linear/nook.json`; it must exist |
 | `--agent-label <group>` | the agent label group, over `labels.agent` |
 | `--terminal-label <group>` | the terminal label group, over `labels.terminal` |
 | `--orca <path>` | Orca's command-line tool, when it is not on PATH |
 | `--orca-surface chat\|terminal` | how Orca opens the agent, over `"orcaSurface"`; without it, Orca's own Chat \| CLI choice for the agent |
 | `--wezterm <path>` | WezTerm, when it is not on PATH |
+| `--rex <path>` | Rex's command-line tool, when it is not on PATH |
+| `--rex-session <name>` | the Rex session issues open in, over `"rexSession"`; `linear` by default |
 | `--again <choice>` | what starting an issue that has a workspace does, over `"again"` |
-| `--open tab\|window` | a tab (the default) or a window of its own, over `"open"`; Windows Terminal and WezTerm |
+| `--open tab\|window` | a tab (the default) or a window of its own, over `"open"`; Windows Terminal, WezTerm and Rex (a session of its own) |
 
 `nook.json`:
 
@@ -270,16 +284,18 @@ only `模型 › 强`, Codex starts `gpt-6.2-sol` with effort `high` in Orca.
 | -- | -- |
 | `agent` | the default agent's command |
 | `terminal` | the default terminal |
-| `open` | `"tab"` (the default) or `"window"`: where Windows Terminal and WezTerm open the issue |
+| `open` | `"tab"` (the default) or `"window"`: where Windows Terminal, WezTerm and Rex open the issue |
 | `confirm` | `false`: start at once, showing the list in Linear's window only for an issue that has a workspace (with `again` at `ask`); by default the list shows for every issue |
 | `again` | what starting an issue that has a workspace does: `ask` (the default), `continue`, `prompt`, `new`, `over` or `shell` |
 | `closeLinearWindow` | `false` keeps the window Linear opened after the agent starts in another terminal |
 | `orca` | Orca's command-line tool |
 | `orcaSurface` | `"chat"` or `"terminal"`: how Orca opens the agent; left out, Orca's own Chat \| CLI choice for the agent |
 | `wezterm` | WezTerm's program |
+| `rex` | Rex's command-line tool |
+| `rexSession` | the Rex session issues open in; `linear` by default |
 | `labels` | `{ agent, model, effort, terminal }`: your label group names |
 | `agents` | label name → agent command |
-| `terminals` | label name → `orca`, `warp`, `wezterm`, `wt` or `here` |
+| `terminals` | label name → `orca`, `rex`, `warp`, `wezterm`, `wt` or `here` |
 | `models` | label name → tier, id, or one agent's model |
 | `agentModels` | agent → more model ids the list in Linear's window offers for it (the list shows only the `models` entries and ids the chosen agent has) |
 | `efforts` | label word → an effort, or each agent's effort |

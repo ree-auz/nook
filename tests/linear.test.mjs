@@ -147,7 +147,7 @@ test("a model label picks the model, its effort and, alone, its agent", async ()
   };
   const pick = (labels, flags = {}) => choose(labels.map((l) => `<label>${l}</label>`).join("\n"), flags, config);
 
-  assert.deepEqual(pick(["Model › Luna · 高", "Agent › Codex"]), { agent: "codex", model: { id: "gpt-6-luna", effort: "high" }, args: ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=high"], preset: null, terminal: null, orca: "orca", orcaSurface: null, wezterm: "wezterm", open: "tab", closeLinearWindow: true, notes: [] });
+  assert.deepEqual(pick(["Model › Luna · 高", "Agent › Codex"]), { agent: "codex", model: { id: "gpt-6-luna", effort: "high" }, args: ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=high"], preset: null, terminal: null, orca: "orca", orcaSurface: null, wezterm: "wezterm", rex: "rex", rexSession: "linear", open: "tab", closeLinearWindow: true, notes: [] });
   assert.equal(pick(["Model › Opus · high"]).agent, "claude", "the model's agent when no agent label");
   assert.deepEqual(pick(["Model › gpt-6.1-sol · low"]).model, { id: "gpt-6.1-sol", effort: "low" }, "a label that is a model id needs no config");
   assert.deepEqual(pick(["Model › Fast", "Agent › Grok"]).model, { id: "grok-5-fast", effort: null });
@@ -465,7 +465,57 @@ test("WezTerm is a terminal a label or the default can name", async () => {
   assert.equal(pick(["终端 › 韦兹"], {}, { terminals: { 韦兹: "wezterm" } }).terminal, "wezterm");
   assert.equal(pick([]).wezterm, "wezterm");
   assert.equal(pick([], { wezterm: "C:\\WezTerm\\wezterm.exe" }, { wezterm: "x" }).wezterm, "C:\\WezTerm\\wezterm.exe", "--wezterm wins");
-  assert.throws(() => pick(["终端 › Kitty"]), /use Orca, Warp, WezTerm, Windows Terminal or Here/);
+  assert.throws(() => pick(["终端 › Kitty"]), /use Orca, Rex, Warp, WezTerm, Windows Terminal or Here/);
+});
+
+test("Rex opens a tab in its linear session, making the session the first time", async () => {
+  const { openInRex } = await import("../integrations/linear/open-issue.mjs");
+  const inner = ["C:\\Program Files\\nodejs\\node.exe", "C:\\nook\\open-issue.mjs", "--run", "C:\\Temp\\it's.md", "ree-270-x", "codex"];
+  const calls = [];
+  const sessions = (...labels) => ({ status: 0, stdout: JSON.stringify({ sessions: labels.map((label, n) => ({ session_id: `session:${n}`, label })) }) });
+  const answer = ({ ls = sessions("silent-steppe"), made = { status: 0, stdout: "{}" } } = {}) => (command, args) => {
+    calls.push([command, ...args]);
+    return args[0] === "ls" ? ls : made;
+  };
+
+  // No linear session yet: rex new makes it, with the issue's tab first.
+  assert.deepEqual(openInRex({ dir: "D:\\Projects\\Pipit", id: "REE-270", inner, run: answer() }), { opened: "tab", reason: null });
+  assert.deepEqual(calls, [
+    ["rex", "ls", "--json"],
+    ["rex", "new", "linear", "-c", "D:\\Projects\\Pipit", "--window", "REE-270", "--json", "--", ...inner],
+  ]);
+
+  // The session exists: a tab named after the issue goes into it.
+  calls.length = 0;
+  openInRex({ dir: "/work/pipit", id: "REE-271", inner, run: answer({ ls: sessions("silent-steppe", "linear") }) });
+  assert.deepEqual(calls[1], ["rex", "window", "new", "REE-271", "-s", "linear", "-c", "/work/pipit", "--json", "--", ...inner]);
+
+  // Another session name and another rex.
+  calls.length = 0;
+  openInRex({ dir: ".", id: "x", inner, rex: "/opt/rex", session: "issues", run: answer({ ls: sessions("issues") }) });
+  assert.deepEqual(calls.map((call) => call.slice(0, 6)), [["/opt/rex", "ls", "--json"], ["/opt/rex", "window", "new", "x", "-s", "issues"]]);
+
+  // open: window gives the issue a session of its own and lists nothing.
+  calls.length = 0;
+  assert.deepEqual(openInRex({ dir: ".", id: "REE-9", inner, open: "window", run: answer() }), { opened: "window", reason: null });
+  assert.deepEqual(calls, [["rex", "new", "REE-9", "-c", ".", "--window", "REE-9", "--json", "--", ...inner]]);
+
+  assert.throws(() => openInRex({ dir: ".", id: "x", inner, run: answer({ made: { status: 1, stderr: "Error: server not running\n" } }) }), /Rex did not create session linear .*server not running/);
+  const missing = () => ({ status: null, error: Object.assign(new Error("spawn rex ENOENT"), { code: "ENOENT" }) });
+  assert.throws(() => openInRex({ dir: ".", id: "x", inner, run: missing }), /could not run rex.*--rex/);
+});
+
+test("Rex is a terminal a label or the default can name", async () => {
+  const { choose, pickOptions } = await import("../integrations/linear/choose.mjs");
+  const pick = (labels, flags = {}, config = {}) => choose(labels.map((l) => `<label>${l}</label>`).join("\n"), flags, { labels: { terminal: "终端" }, ...config });
+  assert.equal(pick(["终端 › Rex"]).terminal, "rex");
+  assert.equal(pick(["Rex"]).terminal, "rex", "outside the group");
+  assert.equal(pick([], {}, { terminal: "Rex" }).terminal, "rex");
+  assert.equal(pick([]).rexSession, "linear");
+  assert.equal(pick([], {}, { rexSession: "issues" }).rexSession, "issues");
+  assert.equal(pick([], { rexSession: "mine" }, { rexSession: "issues" }).rexSession, "mine", "--rex-session wins");
+  assert.equal(pick([], { rex: "C:\\Rex\\rex.exe" }, { rex: "x" }).rex, "C:\\Rex\\rex.exe", "--rex wins");
+  assert.ok(pickOptions({}, "codex", null).terminal.includes("Rex"), "Linear's window offers Rex");
 });
 
 test("the script moves the issue to its team's first started status", async () => {
