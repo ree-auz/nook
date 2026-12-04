@@ -4,7 +4,7 @@
 // (Work on issue -> Custom script). See README.md next to it.
 //
 //   node open-issue.mjs [--config file] [--agent a] [--agent-label g]
-//                       [--terminal wt|warp|wezterm|orca] [--terminal-label g]
+//                       [--terminal wt|warp|wezterm|rex|orca] [--terminal-label g]
 //                       [--orca-surface chat|terminal] [--open tab|window]     started by Linear
 //   node open-issue.mjs --run <file> ...     inside the new tab
 import { spawn, spawnSync } from "node:child_process";
@@ -255,9 +255,41 @@ function startDetached(command, args) {
   spawn(command, args, { detached: true, stdio: "ignore" }).unref();
 }
 
-const TERMINALS = { wt: openInWindowsTerminal, warp: openInWarp, wezterm: openInWezTerm };
+/**
+ * Rex: a tab named after the issue in the Rex session `session` ("linear"
+ * unless the config says otherwise), made the first time it is needed; with
+ * open "window", a session of its own named after the issue. Every Rex app
+ * connected to this machine's server shows it, phones and tablets included,
+ * with the agent's status. Rex starts the command itself and keeps each
+ * argument whole, so the inner command needs no quoting.
+ * Returns { opened: "tab" | "window", reason: null }.
+ */
+export function openInRex({ dir, id, inner, rex = "rex", session = "linear", open = "tab", run = runQuiet }) {
+  const said = (result) => String(result.stderr || result.stdout || "").trim().split(/\r?\n/).pop() || `exit code ${result.status}`;
+  const rexDid = (args, what) => {
+    const result = run(rex, args);
+    if (result.error?.code === "ENOENT") throw new Error(`could not run ${rex}. Is Rex installed and on PATH? Pass its path with --rex`);
+    if (result.status !== 0) throw new Error(`Rex did not ${what} (rex ${args[0]}: ${said(result)})`);
+    return result;
+  };
+  if (open === "window") {
+    rexDid(["new", id, "-c", dir, "--window", id, "--json", "--", ...inner], `open a session for ${id}`);
+    return { opened: "window", reason: null };
+  }
+  let sessions = [];
+  try {
+    sessions = JSON.parse(rexDid(["ls", "--json"], "list its sessions").stdout || "{}").sessions ?? [];
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  if (sessions.some((s) => s.label === session || s.session_id === session)) rexDid(["window", "new", id, "-s", session, "-c", dir, "--json", "--", ...inner], `open a tab in session ${session}`);
+  else rexDid(["new", session, "-c", dir, "--window", id, "--json", "--", ...inner], `create session ${session}`);
+  return { opened: "tab", reason: null };
+}
+
+const TERMINALS = { wt: openInWindowsTerminal, warp: openInWarp, wezterm: openInWezTerm, rex: openInRex };
 /** Terminals that open on any platform; the others are Windows only so far. */
-const ANY_PLATFORM = new Set(["wezterm"]);
+const ANY_PLATFORM = new Set(["wezterm", "rex"]);
 
 /**
  * Orca: nk creates the workspace (hooks, ports, database), then Orca starts
@@ -353,7 +385,7 @@ function option(argv, name) {
 async function fromLinear(argv) {
   const configPath = option(argv, "--config");
   const config = loadConfig(configPath ?? CONFIG_PATH, { required: Boolean(configPath) });
-  const flags = { again: option(argv, "--again"), agent: option(argv, "--agent"), agentLabel: option(argv, "--agent-label"), terminal: option(argv, "--terminal"), terminalLabel: option(argv, "--terminal-label"), orca: option(argv, "--orca"), orcaSurface: option(argv, "--orca-surface"), wezterm: option(argv, "--wezterm"), open: option(argv, "--open") };
+  const flags = { again: option(argv, "--again"), agent: option(argv, "--agent"), agentLabel: option(argv, "--agent-label"), terminal: option(argv, "--terminal"), terminalLabel: option(argv, "--terminal-label"), orca: option(argv, "--orca"), orcaSurface: option(argv, "--orca-surface"), wezterm: option(argv, "--wezterm"), rex: option(argv, "--rex"), rexSession: option(argv, "--rex-session"), open: option(argv, "--open") };
   const { LINEAR_ISSUE_BRANCH_NAME: linearBranch, LINEAR_WORK_DIR: dir, LINEAR_ISSUE_IDENTIFIER: id = "issue", LINEAR_PROMPT: prompt = "" } = process.env;
   if (!linearBranch || !dir) throw new Error("LINEAR_ISSUE_BRANCH_NAME and LINEAR_WORK_DIR are missing; list them under env in coding-tools.json");
   process.chdir(dir);
@@ -368,9 +400,9 @@ async function fromLinear(argv) {
     if (!reviewed) return console.log("Nothing started.");
     ({ again, picks } = reviewed);
   } else if (again === "ask") again = "continue";
-  const { agent, model, args, preset, terminal, orca, orcaSurface, wezterm, open: openIn, closeLinearWindow: close, notes } = choose(prompt, { ...flags, picks }, config);
+  const { agent, model, args, preset, terminal, orca, orcaSurface, wezterm, rex, rexSession, open: openIn, closeLinearWindow: close, notes } = choose(prompt, { ...flags, picks }, config);
   // Say what starts and why, so a label that was not picked up is easy to see.
-  const where = { wt: "Windows Terminal", warp: "Warp", wezterm: "WezTerm", orca: "Orca" }[terminal] ?? "this window";
+  const where = { wt: "Windows Terminal", warp: "Warp", wezterm: "WezTerm", rex: "Rex", orca: "Orca" }[terminal] ?? "this window";
   console.log(`Agent: ${agent} in ${where}${model?.id ? `, model ${model.id}` : ", its default model"}${model?.effort ? `, effort ${model.effort}` : ""}${preset ? `, options ${preset.name}` : ""}`);
   for (const note of notes) console.log(`  ${note}`);
   if (again === "shell" && terminal === "orca") again = "continue";
@@ -384,7 +416,7 @@ async function fromLinear(argv) {
   const sent = wrapPrompt(prompt, config.promptTemplate, { id, branch, agent });
   const open = terminal && terminal !== "orca" ? TERMINALS[terminal] : null;
   if (terminal && terminal !== "orca" && !open) throw new Error(`Unknown terminal "${terminal}"; use ${[...Object.keys(TERMINALS), "orca"].join(", ")}, or leave --terminal out`);
-  if (open && process.platform !== "win32" && !ANY_PLATFORM.has(terminal)) throw new Error(`--terminal ${terminal} only works on Windows so far; wezterm and orca work everywhere`);
+  if (open && process.platform !== "win32" && !ANY_PLATFORM.has(terminal)) throw new Error(`--terminal ${terminal} only works on Windows so far; wezterm, rex and orca work everywhere`);
   // The workspace (worktree, hooks, containers) is made here, in Linear's
   // window, before anything else: one window for the setup and its errors,
   // and a setup that fails leaves the issue as it was in Linear.
@@ -428,7 +460,7 @@ async function fromLinear(argv) {
   writeFileSync(file, sent);
   const agentArgs = [...(args.length ? ["--agent-args", JSON.stringify(args)] : []), ...(template ? ["--prompt-args", JSON.stringify(template)] : [])];
   const inner = [process.execPath, self, "--run", file, branch, agent, ...agentArgs, "--again", mode];
-  const { reason } = open({ dir, id, inner, wezterm, open: openIn });
+  const { reason } = open({ dir, id, inner, wezterm, rex, session: rexSession, open: openIn });
   // The agent clears the new window, so Linear's window stays to show why.
   if (reason) await hold(reason);
   if (close) closeLinearWindow();
@@ -454,7 +486,7 @@ async function hold(text) {
   process.stdin.pause();
 }
 
-const TERMINAL_SHOWN = { wt: "Windows Terminal", warp: "Warp", wezterm: "WezTerm", orca: "Orca" };
+const TERMINAL_SHOWN = { wt: "Windows Terminal", warp: "Warp", wezterm: "WezTerm", rex: "Rex", orca: "Orca" };
 const DEFAULT = "the agent's default";
 const NONE = "none";
 
