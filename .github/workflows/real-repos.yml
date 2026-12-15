@@ -82,6 +82,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ steps.want.outputs.python }}
+      # Python 3.12 and later have no distutils, and older node-gyp (knex's pg-native) still imports it;
+      # setuptools provides it, as the runner's own Python and most people's machines have.
+      - run: python -m pip install --quiet setuptools
       - if: steps.want.outputs.go
         uses: actions/setup-go@v6
         with:
