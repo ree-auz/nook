@@ -1,5 +1,5 @@
 source: .github/workflows/test-suite.yml › tests
-tools: python
+tools: python@3.12
 create: -
 ci service: mysql mysql:5.7 3306:3306
 ci service: postgres postgres:14 5432:5432

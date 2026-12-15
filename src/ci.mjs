@@ -62,6 +62,24 @@ const CHECK_STEP = /\b(test|tests|unittest|pytest|vitest|jest|e2e|lint|eslint|ru
 const CI_ONLY = /^(actions\/(checkout|cache|upload-artifact|download-artifact|github-script|labeler|stale)|codecov\/|docker\/(login|setup-buildx|setup-qemu|build-push|metadata)-action)/;
 const EXPRESSION = /\$\{\{/;
 
+/**
+ * "${{ matrix.node-version }}" → the newest version the job's matrix lists ([22.x, 20.x] → 22.x),
+ * the one a person setting up the project today would pick. Anything else stays as it is.
+ */
+export function fromMatrix(version, matrix) {
+  const key = /^\s*\$\{\{\s*matrix\.([\w-]+)\s*\}\}\s*$/.exec(String(version ?? ""))?.[1];
+  const values = key && matrix && typeof matrix === "object" ? matrix[key] : undefined;
+  if (!Array.isArray(values)) return version;
+  const plain = values.map(String).filter((value) => /^v?\d+(\.[\dx*]+)*$/.test(value));
+  if (!plain.length) return version;
+  const parts = (value) => value.replace(/^v/, "").split(".").map((part) => (/^\d+$/.test(part) ? Number(part) : Infinity));
+  return plain.sort((a, b) => {
+    const [x, y] = [parts(a), parts(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    return 0;
+  })[0];
+}
+
 /** A database or queue address that is not one of CI's services: on this machine it may be a real one. */
 const SERVICE_URL = /\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp|nats|kafka):\/\//i;
 const LOCAL_PORT = /\b(localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)\b/g;
@@ -201,7 +219,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
     if (step.uses) {
       const tool = toolAction(step.uses);
       if (tool) {
-        const version = tool.version?.(step.with ?? {});
+        const version = fromMatrix(tool.version?.(step.with ?? {}), job.strategy?.matrix);
         tools.push({ name: tool.tool, ...(version !== undefined && !EXPRESSION.test(String(version)) && { version: String(version) }) });
         for (const extra of tool.also?.(step.with ?? {}) ?? []) tools.push(extra);
       } else if (CI_ONLY.test(step.uses)) skipped.push({ step: name, why: "only needed on a CI machine" });
@@ -228,7 +246,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
     }
     // An install that CI skips on a cache hit or when no files changed: a new workspace has neither.
     if (condition && !cleanup && onlyStepOutputs(condition) && isInstallCommand(step.run)) {
-      create.push({ name, run: String(step.run).trim(), ...(where(step) && { cwd: where(step) }) });
+      create.push({ name, run: noSave(String(step.run).trim()), ...(where(step) && { cwd: where(step) }) });
       return;
     }
     if (condition && !cleanup) {
@@ -239,7 +257,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
       untranslated.push({ step: name, why: "not a dependency install; CI runs it on a throwaway machine, so check what it touches before adding it" });
       return;
     }
-    target.push({ name, run: String(step.run).trim(), ...(where(step) && { cwd: where(step) }), ...(step.env && { env: safeEnv(plainEnv(step.env, untranslated, name), name) }) });
+    target.push({ name, run: noSave(String(step.run).trim()), ...(where(step) && { cwd: where(step) }), ...(step.env && { env: safeEnv(plainEnv(step.env, untranslated, name), name) }) });
   });
 
   // A step that runs a project's own package (pnpm exec playwright) needs its dependencies. When CI installs
@@ -255,6 +273,18 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
   if (create.some((step) => /^corepack\b/.test(step.run)) && !tools.some((tool) => tool.name === "corepack")) tools.push({ name: "corepack" });
 
   return { source: file, job: jobName, tools, env, services, create, remove, skipped, untranslated, checks, tests };
+}
+
+/**
+ * `npm i pg-native` on a CI machine also writes pg-native into package.json, which is thrown away there;
+ * in a workspace it would be a change to commit. With --no-save it installs the same and leaves package.json.
+ */
+export function noSave(command) {
+  const words = command.split(/\s+/);
+  if (!/^npm$/.test(words[0]) || !/^(i|install|add)$/.test(words[1] ?? "")) return command;
+  const rest = words.slice(2);
+  if (!rest.some((word) => !word.startsWith("-")) || rest.some((word) => /^(--no-save|--save.*|-[SDOEPB]|-g|--global)$/.test(word))) return command;
+  return command + " --no-save";
 }
 
 /** Jobs that publish, release or maintain rather than set up and test the project. */

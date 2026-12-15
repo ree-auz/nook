@@ -54,7 +54,7 @@
   {"name": "medusa", "repo": "medusajs/medusa", "commit": "0f9014650066193280e0cbc4f3898c02319fffc6", "full": true},
   {"name": "meilisearch", "repo": "meilisearch/meilisearch", "commit": "c18c81973ad5d3e126f4583cdd16a9ec1719aa4a"},
   {"name": "mikro-orm", "repo": "mikro-orm/mikro-orm", "commit": "b074921516d0e58ae190688986a4e81b34238323"},
-  {"name": "monica", "repo": "monicahq/monica", "commit": "dab74273acc5c9e0ba713a9f7c2c71c24ab16993", "full": true},
+  {"name": "monica", "repo": "monicahq/monica", "commit": "dab74273acc5c9e0ba713a9f7c2c71c24ab16993"},
   {"name": "n8n", "repo": "n8n-io/n8n", "commit": "3895cb31de5731c8425e56e56ff6f1dad1e2aa50"},
   {"name": "nest", "repo": "nestjs/nest", "commit": "4d63dc2d02c2fb7f178ca71c85e1cc412e5e5711"},
   {"name": "netbox", "repo": "netbox-community/netbox", "commit": "40e422c84d63192d4646e77fd506e6fde48c4030", "full": true},

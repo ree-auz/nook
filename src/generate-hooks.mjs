@@ -106,8 +106,29 @@ function compose(args, { check = true } = {}) {
   const env = { ...process.env, COMPOSE_PROJECT_NAME: prefix, COMPOSE_FILE: composeFiles(portMap()).join(delimiter) };
   const result = spawnSync("docker", ["compose", "--project-name", prefix, ...args], { cwd: ws, env, stdio: "inherit" });
   if (check && result.status !== 0) {
+    if (args[0] === "up") explainUnready();
     console.error("Failed (exit " + result.status + "): docker compose " + args.join(" "));
     process.exit(result.status || 1);
+  }
+}
+
+/** Why each of this workspace's containers that is unhealthy or stopped is so: its last health check and its last log lines. */
+function explainUnready() {
+  const list = spawnSync("docker", ["ps", "--all", "--filter", "label=com.docker.compose.project=" + prefix, "--format", "{{.Names}}"], { encoding: "utf8" });
+  for (const name of (list.stdout ?? "").split("\n").filter(Boolean)) {
+    const inspect = spawnSync("docker", ["inspect", "--format", "{{json .State}}", name], { encoding: "utf8" });
+    let state = {};
+    try {
+      state = JSON.parse(inspect.stdout);
+    } catch {}
+    const unhealthy = state.Health?.Status === "unhealthy";
+    if (!unhealthy && state.Status !== "exited" && state.Status !== "dead") continue;
+    console.error(name + " is " + (unhealthy ? "unhealthy" : state.Status + " (exit " + state.ExitCode + ")"));
+    const check = state.Health?.Log?.at(-1);
+    if (check) console.error("  Last health check (exit " + check.ExitCode + "): " + (String(check.Output).trim() || "(no output)"));
+    const logs = spawnSync("docker", ["logs", "--tail", "15", name], { encoding: "utf8" });
+    const lines = ((logs.stdout ?? "") + (logs.stderr ?? "")).trim();
+    if (lines) console.error("  Its last log lines:\n" + lines.replace(/^/gm, "    "));
   }
 }
 
@@ -242,7 +263,8 @@ for (const tool of plan.tools) {
     process.exit(1);
   }
   const found = (result.stdout || result.stderr).trim().split("\\n")[0];
-  if (tool.version && !found.includes(String(tool.version))) console.warn(tool.name + ": CI uses " + tool.version + ", this machine has " + found);
+  // "22.x" asks for any 22.
+  if (tool.version && !found.includes(String(tool.version).replace(/([.][x*])+$/, ""))) console.warn(tool.name + ": CI uses " + tool.version + ", this machine has " + found);
 }
 
 startServices({ ports, reuse: false });
