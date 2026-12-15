@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { isInstallCommand, planFromCi, planJob } from "../src/ci.mjs";
+import { fromMatrix, isInstallCommand, noSave, planFromCi, planJob } from "../src/ci.mjs";
 import { createHook } from "../src/generate-hooks.mjs";
 import { planCompose } from "../src/compose-plan.mjs";
 import { makeRepo, tempDir, write } from "./helpers.mjs";
@@ -239,4 +239,16 @@ test("Compose starts only databases and similar services, within the workspace's
 
   const ci = planCompose(dir, { start: false });
   assert.deepEqual(ci.start, [], "CI has its own services, so Compose starts none");
+});
+
+test("a tool version from the CI matrix is the newest it lists", () => {
+  assert.equal(fromMatrix("${{ matrix.node-version }}", { "node-version": ["22.x", "20.x", "18.x"] }), "22.x");
+  assert.equal(fromMatrix("${{ matrix.python }}", { python: ["3.9", "3.12", "3.10"] }), "3.12");
+  assert.equal(fromMatrix("${{ matrix.node }}", { node: ["lts/*"] }), "${{ matrix.node }}");
+  assert.equal(fromMatrix("20", undefined), "20");
+});
+
+test("installing a named npm package leaves package.json alone", () => {
+  assert.equal(noSave("npm i pg-native"), "npm i pg-native --no-save");
+  for (const command of ["npm ci", "npm install", "npm install --legacy-peer-deps", "npm i -g corepack", "npm i -D x", "npm i x --save-exact"]) assert.equal(noSave(command), command);
 });

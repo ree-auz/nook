@@ -246,7 +246,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
     }
     // An install that CI skips on a cache hit or when no files changed: a new workspace has neither.
     if (condition && !cleanup && onlyStepOutputs(condition) && isInstallCommand(step.run)) {
-      create.push({ name, run: String(step.run).trim(), ...(where(step) && { cwd: where(step) }) });
+      create.push({ name, run: noSave(String(step.run).trim()), ...(where(step) && { cwd: where(step) }) });
       return;
     }
     if (condition && !cleanup) {
@@ -257,7 +257,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
       untranslated.push({ step: name, why: "not a dependency install; CI runs it on a throwaway machine, so check what it touches before adding it" });
       return;
     }
-    target.push({ name, run: String(step.run).trim(), ...(where(step) && { cwd: where(step) }), ...(step.env && { env: safeEnv(plainEnv(step.env, untranslated, name), name) }) });
+    target.push({ name, run: noSave(String(step.run).trim()), ...(where(step) && { cwd: where(step) }), ...(step.env && { env: safeEnv(plainEnv(step.env, untranslated, name), name) }) });
   });
 
   // A step that runs a project's own package (pnpm exec playwright) needs its dependencies. When CI installs
@@ -273,6 +273,18 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
   if (create.some((step) => /^corepack\b/.test(step.run)) && !tools.some((tool) => tool.name === "corepack")) tools.push({ name: "corepack" });
 
   return { source: file, job: jobName, tools, env, services, create, remove, skipped, untranslated, checks, tests };
+}
+
+/**
+ * `npm i pg-native` on a CI machine also writes pg-native into package.json, which is thrown away there;
+ * in a workspace it would be a change to commit. With --no-save it installs the same and leaves package.json.
+ */
+export function noSave(command) {
+  const words = command.split(/\s+/);
+  if (!/^npm$/.test(words[0]) || !/^(i|install|add)$/.test(words[1] ?? "")) return command;
+  const rest = words.slice(2);
+  if (!rest.some((word) => !word.startsWith("-")) || rest.some((word) => /^(--no-save|--save.*|-[SDOEPB]|-g|--global)$/.test(word))) return command;
+  return command + " --no-save";
 }
 
 /** Jobs that publish, release or maintain rather than set up and test the project. */
