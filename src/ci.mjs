@@ -62,6 +62,24 @@ const CHECK_STEP = /\b(test|tests|unittest|pytest|vitest|jest|e2e|lint|eslint|ru
 const CI_ONLY = /^(actions\/(checkout|cache|upload-artifact|download-artifact|github-script|labeler|stale)|codecov\/|docker\/(login|setup-buildx|setup-qemu|build-push|metadata)-action)/;
 const EXPRESSION = /\$\{\{/;
 
+/**
+ * "${{ matrix.node-version }}" → the newest version the job's matrix lists ([22.x, 20.x] → 22.x),
+ * the one a person setting up the project today would pick. Anything else stays as it is.
+ */
+export function fromMatrix(version, matrix) {
+  const key = /^\s*\$\{\{\s*matrix\.([\w-]+)\s*\}\}\s*$/.exec(String(version ?? ""))?.[1];
+  const values = key && matrix && typeof matrix === "object" ? matrix[key] : undefined;
+  if (!Array.isArray(values)) return version;
+  const plain = values.map(String).filter((value) => /^v?\d+(\.[\dx*]+)*$/.test(value));
+  if (!plain.length) return version;
+  const parts = (value) => value.replace(/^v/, "").split(".").map((part) => (/^\d+$/.test(part) ? Number(part) : Infinity));
+  return plain.sort((a, b) => {
+    const [x, y] = [parts(a), parts(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    return 0;
+  })[0];
+}
+
 /** A database or queue address that is not one of CI's services: on this machine it may be a real one. */
 const SERVICE_URL = /\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp|nats|kafka):\/\//i;
 const LOCAL_PORT = /\b(localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)\b/g;
@@ -201,7 +219,7 @@ export function planJob(file, jobName, job, workflowEnv = {}, knownPorts = []) {
     if (step.uses) {
       const tool = toolAction(step.uses);
       if (tool) {
-        const version = tool.version?.(step.with ?? {});
+        const version = fromMatrix(tool.version?.(step.with ?? {}), job.strategy?.matrix);
         tools.push({ name: tool.tool, ...(version !== undefined && !EXPRESSION.test(String(version)) && { version: String(version) }) });
         for (const extra of tool.also?.(step.with ?? {}) ?? []) tools.push(extra);
       } else if (CI_ONLY.test(step.uses)) skipped.push({ step: name, why: "only needed on a CI machine" });

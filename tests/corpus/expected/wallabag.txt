@@ -1,5 +1,5 @@
 source: .github/workflows/continuous-integration.yml › phpunit + compose.yaml
-tools: php, node
+tools: php@8.4, node
 create: yarn install
 ci service: rabbitmq rabbitmq:3-alpine 5672:5672
 ci service: redis redis:6-alpine 6379:6379

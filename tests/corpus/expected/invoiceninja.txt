@@ -1,5 +1,5 @@
 source: .github/workflows/phpunit.yml › run
-tools: php
+tools: php@8.5
 create: -
 ci service: mariadb mariadb:10.6 32768:3306
 ci service: redis redis 6379:6379

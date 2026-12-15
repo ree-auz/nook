@@ -1,4 +1,4 @@
 source: .github/workflows/ci.yml › test
-tools: go
+tools: go@1.27
 create: -
 left out: Setup database server for testing: uses a CI expression (${{ … }})

@@ -1,5 +1,5 @@
 source: .github/workflows/ci.yml › test
-tools: python
+tools: python@3.14
 create: -
 ci service: redis redis:8 6379:6379
 ci service: postgres postgres:18 5432:5432

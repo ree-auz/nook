@@ -263,7 +263,8 @@ for (const tool of plan.tools) {
     process.exit(1);
   }
   const found = (result.stdout || result.stderr).trim().split("\\n")[0];
-  if (tool.version && !found.includes(String(tool.version))) console.warn(tool.name + ": CI uses " + tool.version + ", this machine has " + found);
+  // "22.x" asks for any 22.
+  if (tool.version && !found.includes(String(tool.version).replace(/([.][x*])+$/, ""))) console.warn(tool.name + ": CI uses " + tool.version + ", this machine has " + found);
 }
 
 startServices({ ports, reuse: false });

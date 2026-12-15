@@ -1,5 +1,5 @@
 source: .github/workflows/main.yml › tests
-tools: python
+tools: python@3.15
 create: python -m pip install --upgrade pip setuptools virtualenv wheel ; python -m pip install --upgrade tox
 ci service: postgres postgres:16 5432:5432
 env: DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
