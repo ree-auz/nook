@@ -7,7 +7,8 @@ import test from "node:test";
 import { createContext } from "../src/context.mjs";
 import { removeWorkspace } from "../src/commands/rm.mjs";
 import { doctor } from "../src/commands/doctor.mjs";
-import { claimTrash, emptyTrash, emptyingPid, moveToTrash, releaseTrash, trashEntries } from "../src/trash.mjs";
+import { claimTrash, emptyTrash, emptyingPid, moveToTrash, releaseTrash, startEmptying, trashEntries } from "../src/trash.mjs";
+import { tmpdir } from "node:os";
 import { makeRepo, nk, sh, tempDir, write } from "./helpers.mjs";
 
 const emptier = fileURLToPath(new URL("../src/empty-trash.mjs", import.meta.url));
@@ -153,4 +154,18 @@ test("nk doctor names what the trash could not delete", (t) => {
   writeFileSync(join(trash, ".emptying"), "999999999\n");
   doctor(ctx(), { docker: noDocker });
   assert.match(lines.join(""), /trash: 1 removed workspace folder could not be deleted in .*\(stuck-20261222-140000\); .*trash\.log says why/);
+});
+
+test("the background process does not run in nk's folder", (t) => {
+  const root = tempDir(t);
+  const trash = join(root, "trash");
+  write(join(trash, "ws-1"), { "a.txt": "a\n" });
+  let options;
+  const start = (_cmd, _args, opts) => {
+    options = opts;
+    return { unref() {} };
+  };
+  assert.ok(startEmptying(trash, join(root, "logs"), { start }));
+  assert.equal(options.cwd, tmpdir(), "Windows keeps a working directory from being deleted");
+  assert.ok(options.detached);
 });

@@ -1,6 +1,7 @@
 // @ts-check
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NookError } from "./errors.mjs";
@@ -114,7 +115,9 @@ export function startEmptying(root, logsDir, { start = spawn } = {}) {
   const fd = openSync(join(logsDir, "trash.log"), "a");
   try {
     const script = fileURLToPath(new URL("./empty-trash.mjs", import.meta.url));
-    const child = start(process.execPath, [script, root], { detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+    // Not in nk's folder: on Windows a process's working directory cannot be deleted or renamed
+    // while it runs, and that is often the repository or a workspace.
+    const child = start(process.execPath, [script, root], { cwd: tmpdir(), detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
     child.unref();
   } finally {
     closeSync(fd);
