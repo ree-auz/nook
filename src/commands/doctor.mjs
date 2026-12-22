@@ -10,6 +10,7 @@ import { dockerCli, leftoverComposeProjects } from "../compose.mjs";
 import { ciChanged, uncheckedHooks } from "./check-hooks.mjs";
 import { HOOK_EVENTS, findHook, trustState } from "../hooks.mjs";
 import { gitVersion, toolStatus } from "../tools.mjs";
+import { emptyingPid, trashEntries } from "../trash.mjs";
 import { DEFAULT_PORT_BASE, ephemeralRange, inEphemeral } from "../ports.mjs";
 
 /** nk doctor: checks only, changes nothing. Exit 1 when something is broken. */
@@ -35,6 +36,10 @@ export function doctor(ctx, { docker = dockerCli } = {}) {
   if (!gv) bad("git not found");
   else (gv.major > 2 || (gv.major === 2 && gv.minor >= 20) ? ok : bad)(gv.text);
   ok(`home ${ctx.paths.home}${ctx.env.NOOK_HOME ? " (from NOOK_HOME)" : ""}`);
+  const trashed = trashEntries(ctx.paths.trash);
+  if (trashed.length && emptyingPid(ctx.paths.trash)) ok(`trash: deleting ${trashed.length} removed workspace folder${trashed.length === 1 ? "" : "s"} in the background`);
+  else if (trashed.length)
+    warn(`trash: ${trashed.length} removed workspace folder${trashed.length === 1 ? "" : "s"} could not be deleted in ${ctx.paths.trash} (${trashed.slice(0, 3).join(", ")}${trashed.length > 3 ? ", ..." : ""}); ${join(ctx.paths.logs, "trash.log")} says why. Files a container wrote as root need sudo rm -rf`);
   (exists(ctx.paths.config) ? ok : warn)(`config ${ctx.paths.config}${exists(ctx.paths.config) ? "" : " (missing; run nk init)"}`);
   const tools = toolStatus(ctx.env);
   (tools.gh === "logged in" ? ok : warn)(`gh ${tools.gh}`);

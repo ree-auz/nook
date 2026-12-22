@@ -15,6 +15,7 @@ import { approveHooks, hook } from "./workspace.mjs";
 import { listFiles } from "../shared.mjs";
 import { setupChanges } from "./check-hooks.mjs";
 import { describeProject, dockerCli, findComposeProjects, removeComposeProject } from "../compose.mjs";
+import { moveToTrash, startEmptying } from "../trash.mjs";
 
 function occupants(ctx, path, scan) {
   const result = scan(path);
@@ -43,8 +44,11 @@ function holders(path, scan) {
 /**
  * Backs up what would be lost, runs the remove hook, deletes the folder and
  * the branch, and forgets the workspace. Programs must already be stopped.
+ * With trash (the folder ~/nook/trash), the workspace folder is moved there
+ * and deleted later by startEmptying; without it, or across disks, it is
+ * deleted here.
  */
-export async function deleteWorkspace(ctx, target, { state, base, backupRoot, prompter, scan = findOccupants, docker = dockerCli, remove = deleteFolder }) {
+export async function deleteWorkspace(ctx, target, { state, base, backupRoot, prompter, scan = findOccupants, docker = dockerCli, remove = deleteFolder, trash = null, rename = undefined }) {
   const { repo, ws, name } = target;
   const branchName = branchOf(name, ws);
   // What is already done, for the message when a later step fails: a removal that stops halfway must say where it stands.
@@ -74,9 +78,23 @@ export async function deleteWorkspace(ctx, target, { state, base, backupRoot, pr
     ctx.ok(`Removed ${describeProject(project)}`);
     done.push(`${describeProject(project)} removed`);
   }
+  let moved = null;
   if (state.present) {
     const after = occupants(ctx, ws.path, scan);
     if (after.length) throw new NookError(`Programs started running in ${ws.path}:\n${describeOccupants(after)}\nNothing was deleted`);
+    // Moved out of the way in one rename: all or nothing, and far quicker than deleting
+    // node_modules file by file. git's record of the worktree is dropped below.
+    if (trash) {
+      try {
+        moved = moveToTrash(ws.path, trash, name, { rename });
+      } catch (error) {
+        if (!(error instanceof NookError)) throw error;
+        const lines = error.message.split("\n");
+        throw new NookError(`${lines[0]}\n${holders(ws.path, scan)}\n${done.length ? `Already done: ${done.join("; ")}. ` : ""}Not done: the folder${branchName ? `, branch ${branchName}` : ""} and nk's record are still there\nNext: close what uses it, then nk rm ${name} finishes the removal`);
+      }
+    }
+  }
+  if (state.present && !moved) {
     // Changes are backed up by now, so the folder goes even when git cannot remove the worktree
     // (a damaged one, say); prune below then drops git's record of it.
     const removed = gitTry(["worktree", "remove", "--force", ws.path], { cwd: repo.path });
@@ -136,6 +154,11 @@ export function unknownFile(dir, prefix = "") {
     if (inside) return inside;
   }
   return null;
+}
+
+/** Starts deleting what was moved to ~/nook/trash, after nk returns. */
+export function emptyInBackground(ctx, empty = startEmptying) {
+  if (empty(ctx.paths.trash, ctx.paths.logs)) ctx.info(`Deleting the files in the background; nk rm --foreground waits instead`);
 }
 
 /** Deletes a folder and everything in it, retrying while Windows still holds a file open. */
@@ -214,7 +237,7 @@ async function planRemoval(ctx, input, { repoFlag, scan, prs, docker, dryRun }) 
 }
 
 /** nk rm <name>... [-n] [-y]: checks every workspace first, asks once, then removes them in turn. */
-export async function removeWorkspace(ctx, { name, names = [name], repo: repoFlag, dryRun = false, yes = false, scan = findOccupants, stop = stopProcesses, prompter = createPrompter(), prs = githubPrs, docker = dockerCli }) {
+export async function removeWorkspace(ctx, { name, names = [name], repo: repoFlag, dryRun = false, yes = false, foreground = false, rename = undefined, empty = startEmptying, scan = findOccupants, stop = stopProcesses, prompter = createPrompter(), prs = githubPrs, docker = dockerCli }) {
   const plans = [];
   for (const input of [...new Set(names.map(toName))]) {
     const plan = await planRemoval(ctx, input, { repoFlag, scan, prs, docker, dryRun });
@@ -255,9 +278,14 @@ export async function removeWorkspace(ctx, { name, names = [name], repo: repoFla
     ctx.ok(`Stopped ${plural(running.length, "program")}`);
   }
 
-  for (const { target, state, base, backupRoot } of plans) {
-    await deleteWorkspace(ctx, target, { state, base, backupRoot, prompter, scan, docker });
-    ctx.ok(`Removed ${target.name}`);
+  const trash = foreground ? null : ctx.paths.trash;
+  try {
+    for (const { target, state, base, backupRoot } of plans) {
+      await deleteWorkspace(ctx, target, { state, base, backupRoot, prompter, scan, docker, trash, rename });
+      ctx.ok(`Removed ${target.name}`);
+    }
+  } finally {
+    if (trash) emptyInBackground(ctx, empty);
   }
   return 0;
 }

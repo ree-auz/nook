@@ -18,6 +18,7 @@ import { writeHooks } from "./commands/write-hooks.mjs";
 import { listHooks } from "./commands/hooks.mjs";
 import { testHooks } from "./commands/check-hooks.mjs";
 import { forgetRepo } from "./commands/forget.mjs";
+import { startEmptying } from "./trash.mjs";
 
 const HELP = `nk - one home for your git worktrees
 
@@ -41,11 +42,13 @@ Usage:
                                          or fish
   nk rm <name>... [-n] [-y]               remove workspaces: saves uncommitted changes and unpushed
                                          commits to ~/nook/backup first, then deletes the folder
-                                         and the branch (-n: only show what would happen;
-                                         -y: do not ask)
+                                         (in the background) and the branch (-n: only show what
+                                         would happen; -y: do not ask; --foreground: wait until
+                                         the folder is deleted)
   nk clean [-n] [-y]                      remove every workspace whose work is merged, the way
                                          nk rm does, and leftover folders; keeps the rest and
-                                         says why (-n: only show the list; -y: do not ask)
+                                         says why (-n: only show the list; -y: do not ask;
+                                         --foreground: as for nk rm)
   nk hooks                                the repository's .nook hooks: allowed? tested?
   nk hooks write [agent]                  write the hooks from the repository's CI (GitHub Actions)
                                          and Compose file; with an agent: then starts it in the
@@ -95,6 +98,8 @@ export async function run(argv, io = {}) {
   // What the shell functions of nk shell-init call on Tab. Its words are not options of nk.
   if (first === "__complete") return complete(createContext({ ...io, err: { write() {} } }), argv.slice(1));
   const ctx = createContext(io);
+  // Folders an earlier nk rm moved aside and could not finish deleting (killed, shut down).
+  if (first !== "rm" && first !== "clean") startEmptying(ctx.paths.trash, ctx.paths.logs);
 
   switch (first) {
     case "init": {
@@ -120,9 +125,10 @@ export async function run(argv, io = {}) {
         "dry-run": { type: "boolean", short: "n" },
         yes: { type: "boolean", short: "y" },
         repo: { type: "string" },
+        foreground: { type: "boolean" },
       });
-      if (!positionals.length) throw new NookError("Usage: nk rm <name>... [-n] [-y]");
-      return removeWorkspace(ctx, { names: positionals, repo: values.repo, dryRun: values["dry-run"], yes: values.yes });
+      if (!positionals.length) throw new NookError("Usage: nk rm <name>... [-n] [-y] [--foreground]");
+      return removeWorkspace(ctx, { names: positionals, repo: values.repo, dryRun: values["dry-run"], yes: values.yes, foreground: values.foreground });
     }
     case "hooks": {
       const { values, positionals } = parse(args.slice(1), { repo: { type: "string" }, yes: { type: "boolean", short: "y" } });
@@ -147,8 +153,9 @@ export async function run(argv, io = {}) {
         "dry-run": { type: "boolean", short: "n" },
         yes: { type: "boolean", short: "y" },
         repo: { type: "string" },
+        foreground: { type: "boolean" },
       });
-      return cleanWorkspaces(ctx, { repo: values.repo, dryRun: values["dry-run"], yes: values.yes });
+      return cleanWorkspaces(ctx, { repo: values.repo, dryRun: values["dry-run"], yes: values.yes, foreground: values.foreground });
     }
     default: {
       const { values, positionals } = parse(args, {
