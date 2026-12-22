@@ -1,11 +1,13 @@
 # Nook
 
-`nk` keeps every git worktree you work in under one home folder, `~/nook/`.
-It creates a workspace for a branch, copies the ignored files the project needs
-(such as `.env`), gives each workspace its own block of ports, runs the
-repository's setup hooks, and can start a command-line agent inside it.
+`nk` is a command-line tool that manages git worktrees, so several AI coding
+agents can work on one repository side by side without stepping on each other.
 
-> Version 0.1: an early release. Commands and config may still change.
+It keeps every worktree under one home folder, `~/nook/`. It creates a
+workspace for a branch, copies the ignored files the project needs (such as
+`.env`), gives each workspace its own block of ports, runs the repository's
+setup hooks, and can start a command-line agent inside it. `nk rm` backs up
+what would be lost and removes it all again.
 
 ## Install
 
