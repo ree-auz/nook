@@ -16,16 +16,28 @@ import { installInto, profileState, profiles } from "./shell-init.mjs";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function openEditor(ctx, file, prompter) {
+/**
+ * How to open a shared file for filling in, or null when nothing can open it.
+ * VISUAL or EDITOR, and Notepad, return when the file is closed. TextEdit and
+ * xdg-open return at once (and TextEdit keeps running after its window closes,
+ * so waiting for it to quit looks like a hang): for those, `waits` is false and
+ * nk asks for Enter once the file is saved.
+ */
+export function editorCommand(env, file, platform = process.platform) {
+  const editor = env.VISUAL || env.EDITOR;
+  if (editor) return { command: [...splitArgs(editor), file], waits: true };
+  if (platform === "win32") return { command: ["notepad", file], waits: true };
+  if (platform === "darwin") return { command: ["open", "-t", file], waits: false };
+  if (which("xdg-open", env, platform)) return { command: ["xdg-open", file], waits: false };
+  return null;
+}
+
+async function openEditor(ctx, file, prompter) {
   if (!prompter.interactive || prompter.yes) return false;
-  const editor = ctx.env.VISUAL || ctx.env.EDITOR;
-  let command;
-  if (editor) command = [...splitArgs(editor), file];
-  else if (process.platform === "win32") command = ["notepad", file];
-  else if (process.platform === "darwin") command = ["open", "-W", "-t", file];
-  else if (which("xdg-open", ctx.env)) command = ["xdg-open", file];
-  else return false;
-  spawn.sync(command[0], command.slice(1), { stdio: "inherit" });
+  const open = editorCommand(ctx.env, file);
+  if (!open) return false;
+  spawn.sync(open.command[0], open.command.slice(1), { stdio: "inherit" });
+  if (!open.waits) await prompter.ask(`Fill in ${basename(file)} in the window that opened, save it, then press Enter here`);
   return true;
 }
 
@@ -78,7 +90,7 @@ async function prepareShared(ctx, { repoPath, sharedDir, prompter }) {
   if (present.size) ctx.info(`Kept shared files: ${[...present].join(", ")} (edit them in ${sharedDir})`);
   if (copies.length) ctx.ok(`Shared files in ${sharedDir}: ${copies.map((c) => c.to).join(", ")}`);
   for (const file of fill) {
-    if (openEditor(ctx, file, prompter)) ctx.ok(`Saved ${file}`);
+    if (await openEditor(ctx, file, prompter)) ctx.ok(`Saved ${file}`);
     else ctx.warn(`Fill in ${file} once; every new workspace copies it`);
   }
 }
