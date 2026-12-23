@@ -46,7 +46,10 @@ test("completion offers what can come next, and only that", (t) => {
   assert.deepEqual(at(["doctor", "--workspace"], "b"), ["beta"]);
   assert.deepEqual(at(["ls", "--repo"]), ["demo", "other"]);
   assert.deepEqual(at(["forget"], "o"), ["other"]);
-  assert.deepEqual(at(["hooks"]), ["write", "test"]);
+  assert.deepEqual(at(["hooks"]), ["write", "test", "run"]);
+  assert.deepEqual(at(["hooks", "run"]), ["create", "open", "remove"]);
+  assert.deepEqual(at(["hooks", "run", "create"]), ["alpha", "beta"]);
+  assert.deepEqual(at(["hooks", "run", "create", "alpha"]), []);
   assert.deepEqual(at(["hooks", "write"]), ["codex", "claude"]);
   assert.deepEqual(at(["shell-init"], "p"), ["powershell"]);
   // After a workspace: an agent. After -b: a new name, which nothing can complete; then an agent.

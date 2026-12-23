@@ -15,7 +15,7 @@ import { printShellInit, refreshScripts } from "./commands/shell-init.mjs";
 import { complete } from "./commands/complete.mjs";
 import { createWorkspace, openWorkspace } from "./commands/workspace.mjs";
 import { writeHooks } from "./commands/write-hooks.mjs";
-import { listHooks } from "./commands/hooks.mjs";
+import { listHooks, runHookCommand } from "./commands/hooks.mjs";
 import { testHooks } from "./commands/check-hooks.mjs";
 import { forgetRepo } from "./commands/forget.mjs";
 import { startEmptying } from "./trash.mjs";
@@ -27,8 +27,10 @@ Usage:
   nk -b <name> [agent] [-p <prompt>] [-y] create a workspace; start the agent if given
                                          (-y: keep the converted name without asking;
                                          --untested: start even if hooks or CI changed
-                                         since nk hooks test last passed)
+                                         since nk hooks test last passed; --no-hooks: run
+                                         no hook this time)
   nk <name> [agent] [-p <prompt>]         open a workspace; start the agent if given
+                                         (--no-hooks: do not run the open hook)
   nk ls [--json] [--no-pr] [--timing]     list workspaces: changes, commits, PR and CI
                                          (--no-pr: do not ask GitHub, for a quick local list;
                                          --timing: also say how long git and GitHub took)
@@ -55,6 +57,9 @@ Usage:
                                          same folder to finish what they could not tell
   nk hooks test                           run this folder's hooks in a temporary workspace;
                                          fails if remove leaves anything behind
+  nk hooks run <event> [<name>] [-n]      run the create, open or remove hook in an existing
+                                         workspace (the one you are in without a name);
+                                         -n: only show what would run
   nk forget [<short-name>] [-y]           stop knowing a repository: its registration and shared
                                          files go; the repository folder and backups stay
   nk doctor                               check nk's tools: node, git, gh, docker, agents
@@ -133,12 +138,14 @@ export async function run(argv, io = {}) {
       return removeWorkspace(ctx, { names: positionals, repo: values.repo, dryRun: values["dry-run"], yes: values.yes, foreground: values.foreground });
     }
     case "hooks": {
-      const { values, positionals } = parse(args.slice(1), { repo: { type: "string" }, yes: { type: "boolean", short: "y" } });
+      const { values, positionals } = parse(args.slice(1), { repo: { type: "string" }, yes: { type: "boolean", short: "y" }, "dry-run": { type: "boolean", short: "n" } });
       const [action, agent, ...rest] = positionals;
+      if (action === "run" && agent && rest.length <= 1) return runHookCommand(ctx, { event: agent, name: rest[0], repo: values.repo, dryRun: values["dry-run"] });
+      if (values["dry-run"]) throw new NookError("-n goes with nk hooks run");
       if (!action && !agent) return listHooks(ctx, values);
       if (action === "write" && !rest.length) return writeHooks(ctx, { repo: values.repo, agent, extra });
       if (action === "test" && !agent) return testHooks(ctx, { repo: values.repo });
-      throw new NookError("Usage: nk hooks | nk hooks write [agent] | nk hooks test");
+      throw new NookError("Usage: nk hooks | nk hooks write [agent] | nk hooks test | nk hooks run <create|open|remove> [<name>] [-n]");
     }
     case "forget": {
       const { values, positionals } = parse(args.slice(1), { yes: { type: "boolean", short: "y" }, repo: { type: "string" } });
@@ -166,11 +173,12 @@ export async function run(argv, io = {}) {
         repo: { type: "string" },
         yes: { type: "boolean", short: "y" },
         untested: { type: "boolean" },
+        "no-hooks": { type: "boolean" },
       });
       const create = values.b !== undefined;
       const name = create ? values.b : positionals.shift();
       if (!name || positionals.length > 1) throw new NookError("Usage: nk [-b] <name> [agent] [-p <prompt>]");
-      const options = { name, repo: values.repo, agent: positionals[0], prompt: values.prompt, extra };
+      const options = { name, repo: values.repo, agent: positionals[0], prompt: values.prompt, extra, noHooks: values["no-hooks"] };
       return create ? createWorkspace(ctx, { ...options, untested: values.untested, prompter: createPrompter({ yes: values.yes }) }) : openWorkspace(ctx, options);
     }
   }

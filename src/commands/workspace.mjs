@@ -56,6 +56,12 @@ export async function hook(ctx, target, event, { prompter = createPrompter() } =
   return result;
 }
 
+/** Says which hooks --no-hooks left out, and how to run them later. */
+function skipped(ctx, target, events) {
+  const left = events.filter((event) => findHook(target.repo.path, event));
+  if (left.length) ctx.info(`Hooks skipped (${left.join(", ")}); run one later with: ${left.map((event) => `nk hooks run ${event} ${target.name}`).join(", ")}`);
+}
+
 async function finish(ctx, target, { agent, prompt, extra }) {
   if (!agent) {
     if (prompt || extra.length) throw new NookError("-p and extra arguments need an agent, e.g. nk <name> <agent> -p ...");
@@ -102,11 +108,13 @@ async function pickName(ctx, input, prompter) {
 }
 
 /** nk -b <name> [agent] */
-export async function createWorkspace(ctx, { name: input, repo: repoFlag, agent, prompt, extra = [], prompter = createPrompter(), untested = false }) {
+export async function createWorkspace(ctx, { name: input, repo: repoFlag, agent, prompt, extra = [], prompter = createPrompter(), untested = false, noHooks = false }) {
   const { name: repoName, repo } = resolveRepo(ctx, repoFlag);
-  checkSetup(ctx, repo, { stop: true, untested });
-  // Asked before anything is made, so hooks that are not allowed leave no half-made workspace.
-  await approveHooks(ctx, { repoName, repo }, prompter);
+  if (!noHooks) {
+    checkSetup(ctx, repo, { stop: true, untested });
+    // Asked before anything is made, so hooks that are not allowed leave no half-made workspace.
+    await approveHooks(ctx, { repoName, repo }, prompter);
+  }
   if (remoteUrl(repo.path)) {
     const fetched = gitTry(["fetch", "--quiet", "origin", repo.default_branch], { cwd: repo.path });
     if (!fetched.ok) ctx.warn(`Could not fetch origin/${repo.default_branch}; using what is local`);
@@ -143,7 +151,8 @@ export async function createWorkspace(ctx, { name: input, repo: repoFlag, agent,
   if (shared.copied.length) ctx.info(`Copied shared files: ${shared.copied.join(", ")}`);
   if (shared.skipped.length) ctx.warn(`Not copied (git does not ignore them here): ${shared.skipped.join(", ")}`);
 
-  try {
+  if (noHooks) skipped(ctx, target, ["create", "open"]);
+  else try {
     await hook(ctx, target, "create");
     await hook(ctx, target, "open");
   } catch (error) {
@@ -154,10 +163,13 @@ export async function createWorkspace(ctx, { name: input, repo: repoFlag, agent,
 }
 
 /** nk <name> [agent] */
-export async function openWorkspace(ctx, { name, repo: repoFlag, agent, prompt, extra = [] }) {
+export async function openWorkspace(ctx, { name, repo: repoFlag, agent, prompt, extra = [], noHooks = false }) {
   const target = resolveWorkspace(ctx, toName(name), repoFlag);
   if (!exists(target.ws.path)) throw new NookError(`${target.ws.path} is missing. Run nk doctor`);
-  if (!target.main) checkSetup(ctx, target.repo, { stop: false });
-  await hook(ctx, target, "open");
+  if (noHooks) skipped(ctx, target, ["open"]);
+  else {
+    if (!target.main) checkSetup(ctx, target.repo, { stop: false });
+    await hook(ctx, target, "open");
+  }
   return finish(ctx, target, { agent, prompt, extra });
 }
