@@ -16,6 +16,7 @@ export function homePaths(home) {
     shared: join(home, "shared"),
     backup: join(home, "backup"),
     logs: join(home, "logs"),
+    trash: join(home, "trash"),
   };
 }
 

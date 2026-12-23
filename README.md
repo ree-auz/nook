@@ -74,8 +74,8 @@ nk clean                    remove every workspace whose work is merged
 | `nk switch [<name>]` | Print a workspace's folder and do nothing else; without a name, choose it from a list (arrows, or type to filter) |
 | `nk shell-init --install` | Add `nks` to your shell's profile: `nks` chooses a workspace and goes to its folder (`nk shell-init <shell>` only prints the function) |
 | `nk ls [--json] [--no-pr] [--timing]` | List workspaces: uncommitted changes, commits ahead of and behind the default branch, PR and CI (`--no-pr` does not ask GitHub; `--timing` says how long git and GitHub took) |
-| `nk rm <name>... [-n] [-y]` | Remove one or more workspaces, asking once: uncommitted changes and unpushed commits are saved to `~/nook/backup/` first, then the folder and the branch are deleted (`-n` shows what would happen, `-y` skips the question) |
-| `nk clean [-n] [-y]` | Remove every workspace whose work is merged, the way `nk rm` does, and folders left from earlier removals; the rest is kept, each with its reason (`-n` only shows the list, `-y` skips the question) |
+| `nk rm <name>... [-n] [-y] [--foreground]` | Remove one or more workspaces, asking once: uncommitted changes and unpushed commits are saved to `~/nook/backup/` first, then the branch is deleted and the folder is moved to `~/nook/trash/`, where a background process deletes it, so nk returns at once (`-n` shows what would happen, `-y` skips the question, `--foreground` waits until the folder is gone) |
+| `nk clean [-n] [-y] [--foreground]` | Remove every workspace whose work is merged, the way `nk rm` does, and folders left from earlier removals; the rest is kept, each with its reason (`-n` only shows the list, `-y` skips the question) |
 | `nk hooks` | The repository's `.nook` hooks: allowed, and tested since they last changed |
 | `nk hooks write [agent]` | Write the hooks from the repository's CI; with an agent, also starts it in the same folder to finish what CI could not tell |
 | `nk hooks test` | Run the hooks of the folder you are in, in a temporary workspace; fails if remove leaves anything behind |
@@ -104,7 +104,8 @@ set `path` there to run a binary that is not on PATH.
   workspace/<repo>/<name>/   one git worktree per workspace
   shared/<repo>/             files copied into every new workspace
   backup/<repo>/             what nk rm saved before deleting
-  logs/                      output of every hook run
+  logs/                      output of every hook run, and trash.log
+  trash/                     removed workspace folders, deleted in the background
 ```
 
 ## Names

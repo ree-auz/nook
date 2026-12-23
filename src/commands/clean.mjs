@@ -1,5 +1,5 @@
 import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { NookError } from "../errors.mjs";
 import { exists, isInside, samePath } from "../home.mjs";
 import { gitTry, listWorktrees, remoteUrl } from "../git.mjs";
@@ -10,7 +10,8 @@ import { createPrompter } from "../prompt.mjs";
 import { branchTip, contains } from "../status.mjs";
 import { resolveRepo } from "../context.mjs";
 import { collect } from "./ls.mjs";
-import { deleteFolder, deleteWorkspace, ignoredData, unknownFile } from "./rm.mjs";
+import { moveToTrash } from "../trash.mjs";
+import { deleteFolder, deleteWorkspace, emptyInBackground, ignoredData, unknownFile } from "./rm.mjs";
 import { dockerCli, findComposeProjects, removeComposeProject } from "../compose.mjs";
 import { hint } from "../ui.mjs";
 import { approveHooks } from "./workspace.mjs";
@@ -94,7 +95,7 @@ export function leftoverFolders(ctx, repoName, repo) {
 }
 
 /** nk clean [-n] [-y]: remove workspaces whose work is merged. */
-export async function cleanWorkspaces(ctx, { repo: repoFlag, dryRun = false, yes = false, prs = githubPrs, scan = findOccupants, stop = stopProcesses, prompter = createPrompter(), now = Date.now(), docker = dockerCli } = {}) {
+export async function cleanWorkspaces(ctx, { repo: repoFlag, dryRun = false, yes = false, prs = githubPrs, scan = findOccupants, stop = stopProcesses, prompter = createPrompter(), now = Date.now(), docker = dockerCli, foreground = false } = {}) {
   const { name, repo } = resolveRepo(ctx, repoFlag);
   if (remoteUrl(repo.path)) {
     const fetched = gitTry(["fetch", "--quiet", "origin", repo.default_branch], { cwd: repo.path });
@@ -190,7 +191,7 @@ export async function cleanWorkspaces(ctx, { repo: repoFlag, dryRun = false, yes
         if (left.length) throw new NookError(`Could not stop:\n${describeOccupants(left)}`);
         ctx.ok(`Stopped ${plural(inside.length, "program")} in ${item.name}`);
       }
-      await deleteWorkspace(ctx, target, { state, base: item.base, backupRoot: join(ctx.paths.backup, item.repoName), prompter, scan });
+      await deleteWorkspace(ctx, target, { state, base: item.base, backupRoot: join(ctx.paths.backup, item.repoName), prompter, scan, trash: foreground ? null : ctx.paths.trash });
       ctx.ok(`Removed ${item.name}`);
     } catch (error) {
       if (!(error instanceof NookError)) throw error;
@@ -202,13 +203,14 @@ export async function cleanWorkspaces(ctx, { repo: repoFlag, dryRun = false, yes
     try {
       // Compose projects started there go too, as nk rm does for a workspace.
       for (const project of findComposeProjects(path, docker).projects) removeComposeProject(project, docker);
-      deleteFolder(path);
+      if (foreground || !moveToTrash(path, ctx.paths.trash, basename(path))) deleteFolder(path);
       ctx.ok(`Deleted ${path}`);
     } catch (error) {
       failed++;
       ctx.warn(`${path} was not deleted: ${error.message.split("\n").join("; ")}`);
     }
   }
+  if (!foreground) emptyInBackground(ctx);
   if (failed) throw new NookError(`${failed} of ${remove.length + leftovers.length} not removed; the messages above say why\nNext: fix what they name, then nk clean again`);
   return 0;
 }

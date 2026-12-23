@@ -1,15 +1,46 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { emptyingPid, trashEntries } from "../src/trash.mjs";
 
 const bin = fileURLToPath(new URL("../bin/nk.mjs", import.meta.url));
 
 export function tempDir(t) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "nook-test-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+  t.after(() => {
+    waitForTrash(dir);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  });
   return dir;
+}
+
+/**
+ * Waits for the background deletes nk started in a test's folder (nk rm, nk clean):
+ * deleting the folder alongside them fails on Windows with ENOTEMPTY.
+ */
+function waitForTrash(dir, depth = 2) {
+  let entries = [];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const path = join(dir, entry.name);
+    if (entry.name === "trash") {
+      // A delete just started may not have taken its lock yet: give it two seconds to show up.
+      const start = Date.now();
+      const busy = () => {
+        const pid = emptyingPid(path);
+        if (pid) return pid !== process.pid;
+        return trashEntries(path).length > 0 && Date.now() - start < 2000;
+      };
+      while (busy() && Date.now() - start < 30000) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    } else if (depth > 0) waitForTrash(path, depth - 1);
+  }
 }
 
 export function sh(command, args, cwd) {
