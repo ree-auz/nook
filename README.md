@@ -73,7 +73,7 @@ nk clean                    remove every workspace whose work is merged
 | `nk <name> [agent] [-p <prompt>]` | Open a workspace; start the agent if given (`--no-hooks` skips the open hook) |
 | `nk switch [<name>]` | Print a workspace's folder and do nothing else; without a name, choose it from a list (arrows, or type to filter) |
 | `nk shell-init --install` | Add one line to your shell's profile that loads `nks`: `nks` chooses a workspace and goes to its folder (`nk shell-init <shell>` only prints the function) |
-| `nk ls [--json] [--no-pr] [--timing]` | List workspaces: uncommitted changes, commits ahead of and behind the default branch, PR and CI (`--no-pr` does not ask GitHub; `--timing` says how long git and GitHub took) |
+| `nk ls [--json] [--no-pr] [--timing]` | List workspaces: uncommitted changes, commits ahead of and behind the default branch, what is not pushed, PR and CI, the newest commit (`--no-pr` does not ask GitHub; `--timing` says how long git and GitHub took) |
 | `nk rm <name>... [-n] [-y] [--foreground]` | Remove one or more workspaces, asking once: uncommitted changes and unpushed commits are saved to `~/nook/backup/` first, then the branch is deleted and the folder is moved to `~/nook/trash/`, where a background process deletes it, so nk returns at once (`-n` shows what would happen, `-y` skips the question, `--foreground` waits until the folder is gone) |
 | `nk clean [-n] [-y] [--foreground]` | Remove every workspace whose work is merged, the way `nk rm` does, and folders left from earlier removals; the rest is kept, each with its reason (`-n` only shows the list, `-y` skips the question) |
 | `nk hooks` | The repository's `.nook` hooks: allowed, and tested since they last changed |
@@ -436,13 +436,18 @@ give the line to add.
 ## Listing and cleaning up
 
 `nk ls` shows each workspace's uncommitted changes, its commits ahead (↑) and
-behind (↓) the default branch, and its pull request with the CI result
-(`#12 open running`, `#12 merged`). PR and CI come from the
+behind (↓) the default branch, whether its branch is on the remote
+(`2 to push`, `1 to pull`, `pushed`, or `not pushed` once it has commits of its
+own), its pull request with the CI result (`#12 open running`, `#12 merged`),
+and its newest commit (`3h ago  fix the login form`), which is often the
+quickest reminder of what each workspace was for. PR and CI come from the
 [GitHub CLI](https://cli.github.com/) (`gh`), one request per repository. When
 `gh` is missing or not logged in, the PR column stays empty and a ▲ line says
 why. Merged rows are dimmed. `nk ls --json` prints the same data for scripts
 and agents. On a terminal too narrow for the table, `nk ls` leaves out PATH
-first, then PORTS, BASE and REPO, and says which; NAME, CHANGES and PR stay.
+first, then PORTS, REPO, LAST COMMIT, BASE and REMOTE, and says which; NAME,
+CHANGES and PR stay. In `--json`, `last_commit` is `{ time, subject }` and
+`remote` is `{ to_push, to_pull }`, or `null` when the branch was never pushed.
 
 git reads the workspaces several at a time, while GitHub answers. GitHub is
 usually the slower of the two: `nk ls --no-pr` leaves it out and shows the

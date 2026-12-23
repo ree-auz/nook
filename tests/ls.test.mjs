@@ -3,14 +3,14 @@ import { chmodSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import test from "node:test";
 import { createContext } from "../src/context.mjs";
-import { listWorkspaces } from "../src/commands/ls.mjs";
+import { ago, lastText, listWorkspaces, remoteText } from "../src/commands/ls.mjs";
 import { githubPrs, parsePrList } from "../src/forge.mjs";
 import { gitRun } from "../src/git.mjs";
 import { localState } from "../src/status.mjs";
 import { makeRepo, nk, sh, tempDir, write } from "./helpers.mjs";
 
-const commit = (dir, message) =>
-  sh("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", message], dir);
+const commit = (dir, message, empty = false) =>
+  sh("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", message, ...(empty ? ["--allow-empty"] : [])], dir);
 
 function setup(t) {
   const root = tempDir(t);
@@ -121,11 +121,19 @@ test("gitRun and localState read a workspace without blocking", async (t) => {
   const nowhere = await gitRun(["status"], { cwd: join(repo, "no-such-folder") });
   assert.equal(nowhere.ok, false);
 
-  assert.deepEqual(await localState(repo, ws("work"), "work", "origin/main"), { changes: 2, commits: { ahead: 1, behind: 0 } });
+  const pick = ({ changes, commits }) => ({ changes, commits });
+  const work = await localState(repo, ws("work"), "work", "origin/main");
+  assert.deepEqual(pick(work), { changes: 2, commits: { ahead: 1, behind: 0 } });
+  assert.equal(work.last.subject, "a");
+  assert.ok(Math.abs(work.last.time - Date.now() / 1000) < 120);
+  assert.equal(work.remote, null, "never pushed");
   // The main checkout has no branch to compare; a branch that does not exist has no counts.
-  assert.deepEqual(await localState(repo, repo, null, "origin/main"), { changes: 0, commits: null });
-  assert.deepEqual(await localState(repo, ws("work"), "none", "origin/main"), { changes: 2, commits: null });
-  assert.deepEqual(await localState(repo, join(repo, "no-such-folder"), "work", "origin/main"), { changes: null, commits: { ahead: 1, behind: 0 } });
+  const main = await localState(repo, repo, null, "origin/main");
+  assert.deepEqual(pick(main), { changes: 0, commits: null });
+  assert.equal(main.last.subject, "init");
+  const none = await localState(repo, ws("work"), "none", "origin/main");
+  assert.deepEqual(none, { changes: 2, commits: null, last: null, remote: null });
+  assert.deepEqual(pick(await localState(repo, join(repo, "no-such-folder"), "work", "origin/main")), { changes: null, commits: { ahead: 1, behind: 0 } });
 });
 
 test("ls reads many workspaces, keeps their order and the --json fields", async (t) => {
@@ -144,7 +152,7 @@ test("ls reads many workspaces, keeps their order and the --json fields", async 
   );
   // Scripts and agents read these: none may go or change its meaning.
   for (const item of data)
-    assert.deepEqual(Object.keys(item), ["name", "branch", "main", "managed", "locked", "repo", "path", "port", "base", "changes", "ahead", "behind", "pr"]);
+    assert.deepEqual(Object.keys(item), ["name", "branch", "main", "managed", "locked", "repo", "path", "port", "base", "changes", "ahead", "behind", "pr", "last_commit", "remote"]);
   assert.deepEqual(
     data.map((item) => item.changes),
     [0, 0, 0, 0, 1, 0, 0, 2, 0],
@@ -186,6 +194,54 @@ test("ls on a narrow terminal leaves out the path first and says so", async (t) 
   assert.equal(await listWorkspaces(narrow, { "no-pr": true }), 0);
   const [header] = lines.join("").split("\n");
   assert.doesNotMatch(header, /PATH/);
-  assert.match(header, /NAME\s+REPO\s+PORTS\s+CHANGES/);
-  assert.match(err.join(""), /Left out to fit the terminal: PATH\. nk ls --json has them all/);
+  assert.match(header, /NAME\s+(REPO\s+)?CHANGES/);
+  // What goes first when it does not fit: the path, then the ports, then the rest.
+  assert.match(err.join(""), /Left out to fit the terminal: PATH, PORTS[,.]/);
+});
+
+test("ls shows the newest commit and how each branch stands with its remote copy", async (t) => {
+  const { run, ws, ctx, out } = setup(t);
+  for (const name of ["fresh", "local", "pushed", "ahead"]) assert.equal(run(["-b", name]).status, 0);
+  for (const name of ["local", "pushed", "ahead"]) commit(ws(name), `work on ${name}`, true);
+  sh("git", ["push", "-q", "-u", "origin", "pushed"], ws("pushed"));
+  // Pushed without -u: origin/<branch> still counts.
+  sh("git", ["push", "-q", "origin", "ahead"], ws("ahead"));
+  commit(ws("ahead"), "one more", true);
+
+  assert.equal(await listWorkspaces(ctx(), { json: true, "no-pr": true }), 0);
+  const byName = Object.fromEntries(JSON.parse(out.join("")).map((item) => [item.name, item]));
+  assert.equal(byName.fresh.remote, null);
+  assert.equal(byName.local.remote, null);
+  assert.deepEqual(byName.pushed.remote, { to_push: 0, to_pull: 0 });
+  assert.deepEqual(byName.ahead.remote, { to_push: 1, to_pull: 0 });
+  assert.equal(byName.ahead.last_commit.subject, "one more");
+  assert.match(byName.ahead.last_commit.time, /^\d{4}-\d\d-\d\dT/);
+
+  out.length = 0;
+  assert.equal(await listWorkspaces(ctx(), { "no-pr": true }), 0);
+  const lines = out.join("").split("\n");
+  const row = (name) => lines.find((line) => line.includes(` ${name} `)) ?? "";
+  assert.match(lines[0], /REMOTE\s+PR\s+LAST COMMIT/);
+  assert.doesNotMatch(row("fresh"), /not pushed/, "nothing to push yet");
+  assert.match(row("local"), /not pushed\s+\d+s ago {2}work on local/);
+  assert.match(row("pushed"), /\bpushed\b/);
+  assert.match(row("ahead"), /1 to push/);
+});
+
+test("ago and the remote column in words", () => {
+  const now = Date.UTC(2026, 11, 23, 12, 0, 0);
+  const at = (seconds) => ago(now / 1000 - seconds, now);
+  assert.equal(at(5), "5s ago");
+  assert.equal(at(5 * 60), "5m ago");
+  assert.equal(at(3 * 3600), "3h ago");
+  assert.equal(at(2 * 86400), "2d ago");
+  assert.equal(at(21 * 86400), "3w ago");
+  assert.equal(at(90 * 86400), "2026-09-24");
+  assert.equal(lastText({ time: now / 1000 - 60, subject: "x".repeat(50) }, now), `1m ago  ${"x".repeat(37)}...`);
+  assert.equal(remoteText({ ahead: 2, behind: 1 }, null), "2 to push, 1 to pull");
+  assert.equal(remoteText({ ahead: 0, behind: 0 }, null), "pushed");
+  assert.equal(remoteText(null, { ahead: 3, behind: 0 }), "not pushed");
+  assert.equal(remoteText(null, { ahead: 0, behind: 0 }), "");
+  // Merged on GitHub, which deleted the remote branch: it was pushed.
+  assert.equal(remoteText(null, { ahead: 3, behind: 0 }, { number: 1, state: "merged" }), "");
 });

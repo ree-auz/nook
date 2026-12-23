@@ -59,7 +59,7 @@ export async function collect(ctx, { repo: repoFlag, prs: lookup = githubPrs } =
   for (const { error } of fetched) if (error) problems.add(error);
   const items = rows.map(({ repoIndex, ...row }, i) => {
     const pr = row.main || !row.branch ? null : (fetched[repoIndex].prs?.get(row.branch) ?? null);
-    return { ...row, changes: local[i].changes, commits: local[i].commits, pr };
+    return { ...row, changes: local[i].changes, commits: local[i].commits, last: local[i].last, remote: local[i].remote, pr };
   });
   return { items, problems: [...problems], timing: { git: gitDone - started, gh: lookup ? ghDone - started : null, total: Date.now() - started } };
 }
@@ -76,6 +76,37 @@ export function changesText(n, path) {
 export function commitsText(c) {
   if (!c) return "";
   return [c.ahead && `↑${c.ahead}`, c.behind && `↓${c.behind}`].filter(Boolean).join(" ");
+}
+
+/** How long ago, in the largest unit that fits: 40s, 5m, 3h, 2d, 6w, then the date. */
+export function ago(seconds, now = Date.now()) {
+  const s = Math.max(0, Math.round(now / 1000 - seconds));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 14 * 86400) return `${Math.floor(s / 86400)}d ago`;
+  if (s < 60 * 86400) return `${Math.floor(s / (7 * 86400))}w ago`;
+  return new Date(seconds * 1000).toISOString().slice(0, 10);
+}
+
+const SUBJECT = 40;
+
+/** The newest commit: when, and the first words of its message. */
+export function lastText(last, now = Date.now()) {
+  if (!last) return "";
+  const subject = last.subject.length > SUBJECT ? `${last.subject.slice(0, SUBJECT - 3)}...` : last.subject;
+  return `${ago(last.time, now)}  ${subject}`;
+}
+
+/**
+ * How the branch stands with its remote copy, in words. A branch never pushed
+ * says so once it has commits of its own; before that there is nothing to push.
+ * One with a PR was pushed: GitHub usually deletes the remote branch on merge.
+ */
+export function remoteText(remote, commits, pr = null) {
+  if (!remote) return commits?.ahead && !pr ? "not pushed" : "";
+  const parts = [remote.ahead && `${remote.ahead} to push`, remote.behind && `${remote.behind} to pull`].filter(Boolean);
+  return parts.length ? parts.join(", ") : "pushed";
 }
 
 export function prText(pr) {
@@ -95,7 +126,7 @@ export async function listWorkspaces(ctx, { repo: repoFlag, json = false, prs, "
   // On stderr, so --json output stays as it is.
   const timed = () => showTiming && ctx.info(`Took ${timing.total} ms: git ${timing.git} ms${timing.gh === null ? "" : `, GitHub ${timing.gh} ms (at the same time)`}`);
   if (json) {
-    const data = items.map(({ name, branch, repoName, ws, base, changes, commits, pr, main, managed }) => ({
+    const data = items.map(({ name, branch, repoName, ws, base, changes, commits, pr, main, managed, last, remote }) => ({
       name,
       branch,
       main,
@@ -109,6 +140,8 @@ export async function listWorkspaces(ctx, { repo: repoFlag, json = false, prs, "
       ahead: commits?.ahead ?? null,
       behind: commits?.behind ?? null,
       pr,
+      last_commit: last ? { time: new Date(last.time * 1000).toISOString(), subject: last.subject } : null,
+      remote: remote ? { to_push: remote.ahead, to_pull: remote.behind } : null,
     }));
     ctx.print(JSON.stringify(data, null, 2));
     timed();
@@ -119,13 +152,24 @@ export async function listWorkspaces(ctx, { repo: repoFlag, json = false, prs, "
     return 0;
   }
   const mark = (item) => markOf(ctx, items, item);
-  const rows = [["", "NAME", "REPO", "PORTS", "CHANGES", "BASE", "PR", "PATH"]];
+  const rows = [["", "NAME", "REPO", "PORTS", "CHANGES", "BASE", "REMOTE", "PR", "LAST COMMIT", "PATH"]];
   for (const item of items) {
     const name = item.ws.locked ? `${item.name} (locked)` : item.name;
-    rows.push([mark(item), name, item.repoName, portsText(item.ws), changesText(item.changes, item.ws.path), commitsText(item.commits), prText(item.pr), item.ws.path]);
+    rows.push([
+      mark(item),
+      name,
+      item.repoName,
+      portsText(item.ws),
+      changesText(item.changes, item.ws.path),
+      commitsText(item.commits),
+      remoteText(item.remote, item.commits, item.pr),
+      prText(item.pr),
+      lastText(item.last),
+      item.ws.path,
+    ]);
   }
   // A narrow terminal gets the state columns whole; the path goes first, as nk switch <name> prints it.
-  const fitted = fitColumns(rows, ctx.out?.isTTY ? ctx.out.columns : 0, ["PATH", "PORTS", "BASE", "REPO"]);
+  const fitted = fitColumns(rows, ctx.out?.isTTY ? ctx.out.columns : 0, ["PATH", "PORTS", "REPO", "LAST COMMIT", "BASE", "REMOTE"]);
   const lines = table(fitted.rows);
   // Merged rows are dimmed, as worktrunk does for branches that are safe to delete.
   const dim = useColor(ctx.out, ctx.env);
