@@ -266,8 +266,8 @@ function findOwn(text) {
 
 /**
  * Whether a profile already has nk's line, as it is now: "missing", "current",
- * "outdated" (a line for another nk home) or "old" (the whole function, as an
- * nk before 0.6 wrote it).
+ * "outdated" (a line for another nk home) or "old" (the whole function, as an older
+ * nk wrote it).
  */
 export function profileState(file, shell, home, userHome) {
   const { text } = readProfile(file);
