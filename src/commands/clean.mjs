@@ -4,7 +4,7 @@ import { NookError } from "../errors.mjs";
 import { exists, isInside, samePath } from "../home.mjs";
 import { gitTry, listWorktrees, remoteUrl } from "../git.mjs";
 import { githubPrs } from "../forge.mjs";
-import { inspectWorkspace, isMerged } from "../backup.mjs";
+import { inspectWorkspace, mergedHow } from "../backup.mjs";
 import { describeOccupants, findOccupants, stopProcesses } from "../occupancy.mjs";
 import { createPrompter } from "../prompt.mjs";
 import { branchTip, contains } from "../status.mjs";
@@ -37,7 +37,8 @@ export function mergedReason(item, now = Date.now()) {
   if (pr) return null;
   const age = now - (ws.created ? Date.parse(ws.created) : createdAt(ws.path));
   if (!(age >= DAY)) return null;
-  if (branchTip(repo.path, branch) && isMerged(repo.path, branch, base)) return { ok: `merged into ${base}` };
+  const how = branchTip(repo.path, branch) ? mergedHow(repo.path, branch, base) : null;
+  if (how) return { ok: `merged into ${base}${how === "ancestor" ? "" : ` (${how})`}` };
   return null;
 }
 

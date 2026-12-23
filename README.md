@@ -471,8 +471,12 @@ workspace as merged when:
 
 - its pull request is merged and the local branch has nothing the PR did not
   have (so squash merges count), or
-- it has no pull request, its branch is already in the default branch, and it
-  is at least a day old (so a workspace you just created is kept).
+- it has no pull request (or GitHub cannot be asked), its work is already in
+  the default branch, and it is at least a day old (so a workspace you just
+  created is kept). git alone tells a merge, a squash merge (merging the branch
+  would change nothing, or its whole diff matches a commit there) and a rebase
+  merge (each commit has an equal one there), as worktrunk does, so this works
+  offline and without `gh`.
 
 It keeps locked worktrees, workspaces with uncommitted changes, with commits made after the PR
 was merged, the one you are inside, and any whose folder git cannot read (its
