@@ -131,7 +131,7 @@ async function offerNks(ctx, prompter, find) {
     ctx.info("To go to a workspace from your shell (nks): nk shell-init --install");
     return;
   }
-  const targets = find({ env: ctx.env }).filter((target) => profileState(target.file, target.shell) !== "current");
+  const targets = find({ env: ctx.env }).filter((target) => profileState(target.file, target.shell, ctx.paths.home, ctx.env.HOME) !== "current");
   if (!targets.length) return;
   const files = targets.map((target) => target.file).join(" and ");
   if (await prompter.confirm(`Add nks to ${files}? (nks shows your workspaces and goes to the one you choose)`, true)) installInto(ctx, targets);

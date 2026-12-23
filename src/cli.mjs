@@ -11,7 +11,7 @@ import { cleanWorkspaces } from "./commands/clean.mjs";
 import { listWorkspaces } from "./commands/ls.mjs";
 import { removeWorkspace } from "./commands/rm.mjs";
 import { switchWorkspace } from "./commands/switch.mjs";
-import { printShellInit } from "./commands/shell-init.mjs";
+import { printShellInit, refreshScripts } from "./commands/shell-init.mjs";
 import { complete } from "./commands/complete.mjs";
 import { createWorkspace, openWorkspace } from "./commands/workspace.mjs";
 import { writeHooks } from "./commands/write-hooks.mjs";
@@ -100,6 +100,8 @@ export async function run(argv, io = {}) {
   const ctx = createContext(io);
   // Folders an earlier nk rm moved aside and could not finish deleting (killed, shut down).
   if (first !== "rm" && first !== "clean") startEmptying(ctx.paths.trash, ctx.paths.logs);
+  // The function files profiles load, as an older nk wrote them: brought up to this version.
+  refreshScripts(ctx.paths.home);
 
   switch (first) {
     case "init": {

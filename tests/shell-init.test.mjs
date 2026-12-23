@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createContext } from "../src/context.mjs";
 import { init } from "../src/commands/init.mjs";
-import { SHELL_NAMES, installProfile, profileBlock, profileState, profiles, shellInit } from "../src/commands/shell-init.mjs";
+import { SHELL_NAMES, installInto, installProfile, profileLine, profileState, profiles, refreshScripts, scriptPath, scriptText, shellInit, writeScript, zshCompletion } from "../src/commands/shell-init.mjs";
+import { doctor } from "../src/commands/doctor.mjs";
 import { samePath } from "../src/home.mjs";
 import { makeRepo, nk, tempDir, write } from "./helpers.mjs";
 
@@ -117,51 +118,120 @@ test("profiles: the login shell's file elsewhere, what PowerShell says on Window
   assert.throws(() => profiles({ env: {}, platform: "linux", home, only: "cmd" }), /Unknown shell "cmd"/);
 });
 
-test("installProfile adds its lines once, keeps the rest of the file, and replaces older lines of its own", (t) => {
+test("the profile line loads the function file, quoted for each shell, with $HOME where it fits", () => {
+  const userHome = "/home/me";
+  assert.equal(profileLine("zsh", "/home/me/nook", userHome), '[ -f "$HOME/nook/shell/nks.zsh" ] && . "$HOME/nook/shell/nks.zsh"  # nk shell-init');
+  assert.equal(profileLine("bash", "/opt/nook $x", userHome), '[ -f "/opt/nook \\$x/shell/nks.bash" ] && . "/opt/nook \\$x/shell/nks.bash"  # nk shell-init');
+  assert.equal(profileLine("fish", "/home/me/nook", userHome), 'test -f "$HOME/nook/shell/nks.fish"; and source "$HOME/nook/shell/nks.fish"  # nk shell-init');
+  const ps = profileLine("powershell", "C:\\Users\\o'neil\\nook", userHome);
+  assert.equal(ps, `if (Test-Path -LiteralPath 'C:\\Users\\o''neil\\nook${process.platform === "win32" ? "\\" : "/"}shell${process.platform === "win32" ? "\\" : "/"}nks.ps1') { . 'C:\\Users\\o''neil\\nook${process.platform === "win32" ? "\\" : "/"}shell${process.platform === "win32" ? "\\" : "/"}nks.ps1' }  # nk shell-init`);
+  // PowerShell reads its profile in the console's encoding: nk's line keeps to ASCII where the path does.
+  assert.ok([...profileLine("powershell", "C:\\nook")].every((char) => char.charCodeAt(0) < 128));
+});
+
+test("installProfile adds one line, keeps the rest of the file, and replaces what an older nk wrote", (t) => {
   const dir = tempDir(t);
+  const home = join(dir, "nook");
   const file = join(dir, "deep", "profile");
+  const line = (shell) => profileLine(shell, home, dir);
   // No file and no folder yet.
-  assert.equal(profileState(file, "bash"), "missing");
-  assert.equal(installProfile(file, "bash"), "added");
-  assert.equal(readFileSync(file, "utf8"), `${profileBlock("bash")}\n`);
-  assert.equal(installProfile(file, "bash"), "current");
+  assert.equal(profileState(file, "bash", home, dir), "missing");
+  assert.equal(installProfile(file, "bash", home, dir), "added");
+  assert.equal(readFileSync(file, "utf8"), `${line("bash")}\n`);
+  assert.equal(installProfile(file, "bash", home, dir), "current");
 
   // A file with content of its own, no newline at its end, Windows line endings and a letter outside ASCII.
   const mine = "Set-Alias g git\r\n# 我的配置";
   writeFileSync(file, mine);
-  assert.equal(installProfile(file, "powershell"), "added");
-  const crlf = profileBlock("powershell").replace(/\n/g, "\r\n");
-  assert.equal(readFileSync(file, "utf8"), `${mine}\r\n\r\n${crlf}\r\n`);
-  assert.equal(profileState(file, "powershell"), "current");
+  assert.equal(installProfile(file, "powershell", home, dir), "added");
+  assert.equal(readFileSync(file, "utf8"), `${mine}\r\n${line("powershell")}\r\n`);
+  assert.equal(profileState(file, "powershell", home, dir), "current");
 
-  // Lines an older nk wrote are replaced where they are; what is around them stays.
-  writeFileSync(file, `before\n# >>> nk shell-init >>>\nfunction nks { old }\n# <<< nk shell-init <<<\nafter\n`);
-  assert.equal(profileState(file, "powershell"), "outdated");
-  assert.equal(installProfile(file, "powershell"), "updated");
-  assert.equal(readFileSync(file, "utf8"), `before\n${profileBlock("powershell")}\nafter\n`);
+  // The whole function an older nk wrote becomes the one line, where it was; what is around it stays.
+  writeFileSync(file, `before\n# >>> nk shell-init >>>\nnks() { old; }\n# <<< nk shell-init <<<\nafter\n`);
+  assert.equal(profileState(file, "zsh", home, dir), "old");
+  assert.equal(installProfile(file, "zsh", home, dir), "updated");
+  assert.equal(readFileSync(file, "utf8"), `before\n${line("zsh")}\nafter\n`);
+
+  // A line for another nk home (NOOK_HOME moved) is replaced, not added twice.
+  writeFileSync(file, `a\r\n${profileLine("zsh", join(dir, "elsewhere"), dir)}\r\nb\r\n`);
+  assert.equal(profileState(file, "zsh", home, dir), "outdated");
+  assert.equal(installProfile(file, "zsh", home, dir), "updated");
+  assert.equal(readFileSync(file, "utf8"), `a\r\n${line("zsh")}\r\nb\r\n`);
 
   // A UTF-16 profile, as Notepad on older Windows saves them, stays UTF-16.
   writeFileSync(file, Buffer.from("\ufeff# 我的配置\r\n", "utf16le"));
-  assert.equal(installProfile(file, "powershell"), "added");
+  assert.equal(installProfile(file, "powershell", home, dir), "added");
   const bytes = readFileSync(file);
   assert.deepEqual([bytes[0], bytes[1]], [0xff, 0xfe]);
-  assert.equal(bytes.subarray(2).toString("utf16le"), `# 我的配置\r\n\r\n${crlf}\r\n`);
+  assert.equal(bytes.subarray(2).toString("utf16le"), `# 我的配置\r\n${line("powershell")}\r\n`);
 });
 
-test("nk shell-init --install writes the profile of the login shell, or of the shell named", { skip: process.platform === "win32" ? "asks PowerShell, which the PowerShell tests cover" : false }, (t) => {
+test("the function file is rewritten when nk is updated, and only if it is there", (t) => {
+  const home = tempDir(t);
+  refreshScripts(home, "1.0.0");
+  assert.ok(!existsSync(scriptPath(home, "zsh")), "nothing is written for a shell that was never set up");
+  assert.ok(writeScript(home, "zsh", "1.0.0"));
+  assert.ok(!writeScript(home, "zsh", "1.0.0"), "the same text is not written again");
+  assert.match(readFileSync(scriptPath(home, "zsh"), "utf8"), /written by nk 1\.0\.0/);
+  refreshScripts(home, "1.1.0");
+  assert.equal(readFileSync(scriptPath(home, "zsh"), "utf8"), scriptText("zsh", "1.1.0"));
+  assert.ok(!existsSync(scriptPath(home, "fish")));
+});
+
+test("nk shell-init --install writes one line to the profile of the login shell, or of the shell named", { skip: process.platform === "win32" ? "asks PowerShell, which the PowerShell tests cover" : false }, (t) => {
   const root = tempDir(t);
   const home = join(root, "nook-home");
   const env = { HOME: root, SHELL: "/bin/bash", ZDOTDIR: "", XDG_CONFIG_HOME: "" };
   const first = nk(["shell-init", "--install"], { cwd: root, home, env });
   assert.equal(first.status, 0);
   assert.equal(first.out, "");
-  assert.match(first.err, /Added nks to .*\.bashrc/);
-  assert.equal(readFileSync(join(root, ".bashrc"), "utf8"), `${profileBlock("bash")}\n`);
+  assert.match(first.err, /Added nks to .*\.bashrc \(one line; the function is in .*nks\.bash\)/);
+  assert.equal(readFileSync(join(root, ".bashrc"), "utf8"), `${profileLine("bash", home, root)}\n`);
+  assert.equal(readFileSync(scriptPath(home, "bash"), "utf8"), scriptText("bash"));
   assert.match(nk(["shell-init", "--install"], { cwd: root, home, env }).err, /nks is already in .*\.bashrc/);
   assert.match(nk(["shell-init", "--install", "fish"], { cwd: root, home, env }).err, /Added nks to .*config\.fish/);
   const unknown = nk(["shell-init", "--install"], { cwd: root, home, env: { ...env, SHELL: "/bin/tcsh" } });
   assert.equal(unknown.status, 1);
   assert.match(unknown.err, /Cannot tell which shell you use \(\/bin\/tcsh\)/);
+
+  // The line works: a new bash loads the function from the file.
+  if (has("bash")) {
+    const loaded = spawnSync("bash", ["-c", `. "${join(root, ".bashrc")}"; type -t nks`], { env: { ...process.env, ...env }, encoding: "utf8" });
+    assert.equal(loaded.stdout.trim(), "function");
+  }
+});
+
+test("zsh without compinit: --install and doctor say which line to add", (t) => {
+  const root = tempDir(t);
+  const lines = [];
+  const sink = { write: (text) => lines.push(text) };
+  const ctx = createContext({ env: { ...process.env, NOOK_HOME: join(root, "nook"), HOME: root, SHELL: "/bin/zsh" }, cwd: root, out: sink, err: sink });
+  const file = join(root, ".zshrc");
+  installInto(ctx, [{ shell: "zsh", file }], { completion: () => "off" });
+  assert.match(lines.join(""), /Add this line to .*\.zshrc, above nk's line: autoload -Uz compinit && compinit/);
+  lines.length = 0;
+  doctor(ctx, { shellProfiles: () => [{ shell: "zsh", file }], completion: () => "off" });
+  assert.match(lines.join(""), /nks: .*\.zshrc loads .*nks\.zsh/);
+  assert.match(lines.join(""), /Tab completion for nk is off: .*Add this line above nk's: autoload -Uz compinit && compinit/);
+  lines.length = 0;
+  writeFileSync(file, "# >>> nk shell-init >>>\nnks() { :; }\n# <<< nk shell-init <<<\n");
+  doctor(ctx, { shellProfiles: () => [{ shell: "zsh", file }], completion: () => "on" });
+  assert.match(lines.join(""), /holds the whole nks function an older nk wrote; nk shell-init --install turns it into one line/);
+});
+
+test("zsh: compinit after nk's line still gets completion; zshCompletion asks zsh itself", { skip: has("zsh") ? false : "zsh is not installed" }, (t) => {
+  const root = tempDir(t);
+  const home = join(root, "nook");
+  writeScript(home, "zsh");
+  const env = { ...process.env, HOME: root, ZDOTDIR: root };
+  writeFileSync(join(root, ".zshrc"), `${profileLine("zsh", home, root)}\n`);
+  assert.equal(zshCompletion(env), "off");
+  writeFileSync(join(root, ".zshrc"), `${profileLine("zsh", home, root)}\nautoload -Uz compinit && compinit -u\n`);
+  assert.equal(zshCompletion(env), "on");
+  // compinit ran after nk's line: completion is registered at the first prompt.
+  const result = spawnSync("zsh", ["-ic", "_nk_compdef_later 2>/dev/null; print -r -- ${_comps[nks]}"], { env, encoding: "utf8", timeout: 15000 });
+  assert.equal(result.stdout.trim().split("\n").pop(), "_nks_complete");
 });
 
 test("nk init offers nks in a terminal, once; with --yes it only says how", async (t) => {
@@ -188,12 +258,12 @@ test("nk init offers nks in a terminal, once; with --yes it only says how", asyn
   assert.equal(await init(run.ctx, { prompter: run.prompter, shellProfiles }), 0);
   assert.equal(run.asked().length, 1);
   assert.match(run.asked()[0], /Add nks to .*profile\.ps1\?/);
-  assert.equal(profileState(file, "powershell"), "missing");
+  assert.equal(profileState(file, "powershell", home), "missing");
   assert.match(run.err(), /nk shell-init --install/);
 
   run = session(true);
   assert.equal(await init(run.ctx, { prompter: run.prompter, shellProfiles }), 0);
-  assert.equal(profileState(file, "powershell"), "current");
+  assert.equal(profileState(file, "powershell", home), "current");
   assert.match(run.err(), /Added nks to .*profile\.ps1/);
 
   // It is in: init does not ask again.

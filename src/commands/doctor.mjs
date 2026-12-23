@@ -11,10 +11,11 @@ import { ciChanged, uncheckedHooks } from "./check-hooks.mjs";
 import { HOOK_EVENTS, findHook, trustState } from "../hooks.mjs";
 import { gitVersion, toolStatus } from "../tools.mjs";
 import { emptyingPid, trashEntries } from "../trash.mjs";
+import { COMPINIT_FIX, profileState, profiles, scriptPath, zshCompletion } from "./shell-init.mjs";
 import { DEFAULT_PORT_BASE, ephemeralRange, inEphemeral } from "../ports.mjs";
 
 /** nk doctor: checks only, changes nothing. Exit 1 when something is broken. */
-export function doctor(ctx, { docker = dockerCli } = {}) {
+export function doctor(ctx, { docker = dockerCli, shellProfiles = profiles, completion = zshCompletion } = {}) {
   let broken = 0;
   let warnings = 0;
   const color = useColor(ctx.out, ctx.env);
@@ -51,6 +52,9 @@ export function doctor(ctx, { docker = dockerCli } = {}) {
     const fix = process.platform === "win32" ? "; Windows' default is 49152-65535 (as administrator: netsh int ipv4 set dynamicport tcp start=49152 num=16384, then restart)" : "";
     warn(`outgoing connections take ports ${range.start}-${range.end}, which overlaps the workspace ports from ${base}; new workspaces avoid them where they can${fix}`);
   } else if (range) ok(`outgoing connections take ports ${range.start}-${range.end}`);
+
+  ctx.print("Shell");
+  checkShell(ctx, { ok, warn, find: shellProfiles, completion });
 
   ctx.print("Agents");
   const agents = Object.entries(ctx.config.agents);
@@ -107,4 +111,24 @@ export function doctor(ctx, { docker = dockerCli } = {}) {
   const notes = warnings ? `, ${warnings} warning(s)` : "";
   ctx.print(broken ? `${broken} problem(s) found${notes}` : `No problems found${notes}`);
   return broken ? 1 : 0;
+}
+
+/** nks in the login shell's profile, and zsh's completion system that nk's Tab completion needs. */
+function checkShell(ctx, { ok, warn, find, completion }) {
+  const targets = find({ env: ctx.env });
+  if (!targets.length) {
+    ctx.print(`  nks: no profile for this shell${ctx.env.SHELL ? ` (${ctx.env.SHELL})` : ""}; nk shell-init <shell> prints the function`);
+    return;
+  }
+  for (const { shell, file } of targets) {
+    const state = profileState(file, shell, ctx.paths.home, ctx.env.HOME);
+    const script = scriptPath(ctx.paths.home, shell);
+    if (state === "missing") warn(`nks is not in ${file} (nk shell-init --install adds one line)`);
+    else if (state === "old") warn(`${file} holds the whole nks function an older nk wrote; nk shell-init --install turns it into one line`);
+    else if (state === "outdated") warn(`nk's line in ${file} loads a file from another nk home; nk shell-init --install fixes it`);
+    else if (!exists(script)) warn(`${file} loads ${script}, which is missing; nk shell-init --install writes it again`);
+    else ok(`nks: ${file} loads ${script}`);
+    if (shell === "zsh" && state !== "missing" && completion(ctx.env) === "off")
+      warn(`Tab completion for nk is off: nothing in ${file} turns on zsh's completion system. Add this line above nk's: ${COMPINIT_FIX}`);
+  }
 }
