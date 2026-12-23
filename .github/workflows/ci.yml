@@ -12,8 +12,9 @@ jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    # macOS runners are often slow to start; a short limit cancelled the job before it ran.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 15 }}
+    # macOS runners are often slow to start, and the job was cancelled at 15 minutes
+    # before it ran, even with a longer limit for macOS alone written as an expression.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

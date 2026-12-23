@@ -72,7 +72,7 @@ nk clean                    remove every workspace whose work is merged
 | `nk -b <name> [agent] [-p <prompt>] [-y]` | Create a workspace; start the agent if given (`-y` keeps a converted name without asking) |
 | `nk <name> [agent] [-p <prompt>]` | Open a workspace; start the agent if given |
 | `nk switch [<name>]` | Print a workspace's folder and do nothing else; without a name, choose it from a list (arrows, or type to filter) |
-| `nk shell-init --install` | Add `nks` to your shell's profile: `nks` chooses a workspace and goes to its folder (`nk shell-init <shell>` only prints the function) |
+| `nk shell-init --install` | Add one line to your shell's profile that loads `nks`: `nks` chooses a workspace and goes to its folder (`nk shell-init <shell>` only prints the function) |
 | `nk ls [--json] [--no-pr] [--timing]` | List workspaces: uncommitted changes, commits ahead of and behind the default branch, PR and CI (`--no-pr` does not ask GitHub; `--timing` says how long git and GitHub took) |
 | `nk rm <name>... [-n] [-y] [--foreground]` | Remove one or more workspaces, asking once: uncommitted changes and unpushed commits are saved to `~/nook/backup/` first, then the branch is deleted and the folder is moved to `~/nook/trash/`, where a background process deletes it, so nk returns at once (`-n` shows what would happen, `-y` skips the question, `--foreground` waits until the folder is gone) |
 | `nk clean [-n] [-y] [--foreground]` | Remove every workspace whose work is merged, the way `nk rm` does, and folders left from earlier removals; the rest is kept, each with its reason (`-n` only shows the list, `-y` skips the question) |
@@ -380,17 +380,27 @@ and `nk shell-init --install` does the same at any time:
 
 ```
 $ nk shell-init --install
-√ Added nks to ~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1
+√ Added nks to ~/.zshrc (one line; the function is in ~/nook/shell/nks.zsh)
 ○ Open a new terminal to use it: nks shows your workspaces, nks <name> goes to one
 ```
+
+The line it adds loads the function from `~/nook/shell`, so a new terminal does
+not start nk:
+
+```
+[ -f "$HOME/nook/shell/nks.zsh" ] && . "$HOME/nook/shell/nks.zsh"  # nk shell-init
+```
+
+When nk is updated, it rewrites that file the next time it runs, so the
+profile never needs touching again.
 
 On Windows that is the profile of PowerShell 7 and of Windows PowerShell,
 whichever is installed, at the place PowerShell itself gives for `$PROFILE`.
 Elsewhere it is the file of your login shell: `~/.bashrc`, `~/.zshrc` or
 `~/.config/fish/config.fish`. `nk shell-init --install <shell>` names the
-shell instead. nk adds its lines at the end, between two marker lines, and
-changes nothing else in the file; delete those lines to remove `nks`. With
-`--yes`, `nk init` does not write to a profile.
+shell instead. nk adds its line at the end and changes nothing else in the
+file; delete that line to remove `nks`. With `--yes`, `nk init` does not write
+to a profile.
 
 To load it yourself instead, `nk shell-init <shell>` prints the function:
 
@@ -415,10 +425,12 @@ $ nk ls --<Tab>      --json  --no-pr  --timing  --repo
 ```
 
 The names come from nk itself at the moment you press Tab, so a workspace
-made a second ago is there. If `nks` was added by an earlier version, run
-`nk shell-init --install` once more: it replaces its own lines with the new
-ones. In zsh, completion needs `compinit` to have run before nk's lines; a
-profile from a framework such as oh-my-zsh already does that.
+made a second ago is there. If an older nk put the whole function in
+your profile, `nk shell-init --install` replaces it with the one line;
+`nk doctor` says when that is the case. In zsh, completion needs zsh's
+completion system (`compinit`), which a framework such as oh-my-zsh turns on;
+when nothing in `~/.zshrc` does, `nk shell-init --install` and `nk doctor`
+give the line to add.
 
 ## Listing and cleaning up
 

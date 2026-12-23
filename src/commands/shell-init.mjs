@@ -14,8 +14,9 @@ import { NookError } from "../errors.mjs";
  * failed, and the function then stays where it is.
  *
  * nk shell-init <shell> prints the function. nk shell-init --install, and
- * nk init after asking, write it into the shell's profile between two marker
- * lines, so that a new terminal has nks without starting nk first.
+ * nk init after asking, write it to a file in ~/nook/shell and add one line
+ * to the shell's profile that loads that file, so that a new terminal has nks
+ * without starting nk first. nk rewrites the file when it is updated.
  */
 const SHELLS = {
   powershell: {
@@ -92,10 +93,19 @@ _nks_complete() {
   nook_found=(\${(f)"$(command nk __complete "=\${words[CURRENT]}" switch "\${(@)words[2,CURRENT-1]}" 2>/dev/null)"})
   compadd -a nook_found
 }
-# compdef exists once compinit has run; put nk's lines after it in ~/.zshrc for completion.
-if (( $+functions[compdef] )); then
+# compdef exists once compinit has run. When it runs later in ~/.zshrc, completion is
+# registered at the first prompt instead.
+_nk_compdef() {
+  (( $+functions[compdef] )) || return 1
   compdef _nk_complete nk
   compdef _nks_complete nks
+}
+if ! _nk_compdef; then
+  _nk_compdef_later() {
+    _nk_compdef
+    add-zsh-hook -d precmd _nk_compdef_later
+  }
+  autoload -Uz add-zsh-hook && add-zsh-hook precmd _nk_compdef_later
 fi`,
   },
   fish: {
@@ -172,12 +182,66 @@ export function profiles({ env = process.env, platform = process.platform, home 
   return Object.hasOwn(posix, key) ? [{ shell: key, file: posix[key] }] : [];
 }
 
+// What an older nk wrote into a profile: the whole function, between these markers.
 const BEGIN = "# >>> nk shell-init >>>";
 const END = "# <<< nk shell-init <<<";
+// What ends the one line nk keeps in a profile now.
+const MARK = "# nk shell-init";
+const EXTENSIONS = { powershell: "ps1", bash: "bash", zsh: "zsh", fish: "fish" };
 
-/** The lines nk keeps in a profile, between its two markers. */
-export function profileBlock(shell) {
-  return [BEGIN, "# nks: choose a nk workspace and go to its folder; Tab completion for nk and nks. Written by nk shell-init --install;", "# remove these lines, markers included, to remove it.", SHELLS[resolve(shell)].code, END].join("\n");
+function nkVersion() {
+  return JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+}
+
+/** Where the function for a shell is kept: ~/nook/shell/nks.<shell>. */
+export function scriptPath(home, shell) {
+  return join(home, "shell", `nks.${EXTENSIONS[resolve(shell)]}`);
+}
+
+/** The file a profile loads: the function, under a line that says which nk wrote it. */
+export function scriptText(shell, version = nkVersion()) {
+  return `# nks for ${resolve(shell)}, written by nk ${version}. nk rewrites this file when it is updated;\n# your profile loads it with one line (nk shell-init --install).\n${SHELLS[resolve(shell)].code}\n`;
+}
+
+/** Writes the file for a shell when it is missing or another nk wrote it. True when written. */
+export function writeScript(home, shell, version = nkVersion()) {
+  const file = scriptPath(home, shell);
+  const text = scriptText(shell, version);
+  if (existsSync(file) && readFileSync(file, "utf8") === text) return false;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return true;
+}
+
+/**
+ * Rewrites the files in ~/nook/shell an older nk wrote, so an update reaches
+ * every terminal opened after it. Only files already there; cheap when none are.
+ */
+export function refreshScripts(home, version = nkVersion()) {
+  for (const shell of SHELL_NAMES) {
+    try {
+      if (existsSync(scriptPath(home, shell))) writeScript(home, shell, version);
+    } catch {
+      // A read-only home, say: the old function keeps working.
+    }
+  }
+}
+
+/** A path as the shell's double quotes take it, with ~ as $HOME where it fits. */
+function quoted(path, shell, userHome) {
+  if (shell === "powershell") return `'${path.replace(/'/g, "''")}'`;
+  const rel = userHome && path.startsWith(userHome + "/") ? path.slice(userHome.length) : null;
+  const escape = (text) => text.replace(/[\\"$`]/g, (char) => `\\${char}`);
+  return rel === null ? `"${escape(path)}"` : `"$HOME${escape(rel)}"`;
+}
+
+/** The one line nk keeps in a profile: it loads the file, when there is one. */
+export function profileLine(shell, home, userHome = process.env.HOME || homedir()) {
+  const key = resolve(shell);
+  const file = quoted(scriptPath(home, key), key, userHome);
+  if (key === "powershell") return `if (Test-Path -LiteralPath ${file}) { . ${file} }  ${MARK}`;
+  if (key === "fish") return `test -f ${file}; and source ${file}  ${MARK}`;
+  return `[ -f ${file} ] && . ${file}  ${MARK}`;
 }
 
 /** A profile as text and how to write it back: Windows PowerShell profiles made in Notepad can be UTF-16. */
@@ -189,44 +253,73 @@ function readProfile(file) {
   return { text: bytes.toString("latin1"), encoding: "latin1", bom: "" };
 }
 
-/** Whether a profile already has nk's lines, as they are now. */
-export function profileState(file, shell) {
-  const { text } = readProfile(file);
+/** Where nk's lines are in a profile's text, old block or one line: [start, end) or null. */
+function findOwn(text) {
   const start = text.indexOf(BEGIN);
-  if (start === -1) return "missing";
-  const end = text.indexOf(END, start);
-  const block = end === -1 ? "" : text.slice(start, end + END.length).replace(/\r\n/g, "\n");
-  return block === profileBlock(shell) ? "current" : "outdated";
+  if (start !== -1) {
+    const end = text.indexOf(END, start);
+    return [start, end === -1 ? text.length : end + END.length];
+  }
+  const match = /^.*# nk shell-init[ \t]*$/m.exec(text);
+  return match ? [match.index, match.index + match[0].replace(/\r$/, "").length] : null;
 }
 
 /**
- * Puts nk's lines into a profile: added at the end, or in place of the lines
- * an older nk wrote. Nothing else in the file changes. Returns "added",
- * "updated" or "current".
+ * Whether a profile already has nk's line, as it is now: "missing", "current",
+ * "outdated" (a line for another nk home) or "old" (the whole function, as an older
+ * nk wrote it).
  */
-export function installProfile(file, shell) {
-  const state = profileState(file, shell);
+export function profileState(file, shell, home, userHome) {
+  const { text } = readProfile(file);
+  const own = findOwn(text);
+  if (!own) return "missing";
+  if (text.includes(BEGIN)) return "old";
+  return text.slice(own[0], own[1]) === profileLine(shell, home, userHome) ? "current" : "outdated";
+}
+
+/**
+ * Puts nk's line into a profile: added at the end, or in place of the line or
+ * the block an older nk wrote. Nothing else in the file changes. Returns
+ * "added", "updated" or "current".
+ */
+export function installProfile(file, shell, home, userHome) {
+  const state = profileState(file, shell, home, userHome);
   if (state === "current") return "current";
   const { text, encoding, bom } = readProfile(file);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const block = profileBlock(shell).replace(/\n/g, eol);
+  const line = profileLine(shell, home, userHome);
   let next;
-  if (state === "outdated") {
-    const start = text.indexOf(BEGIN);
-    const end = text.indexOf(END, start);
-    next = text.slice(0, start) + block + (end === -1 ? eol : text.slice(end + END.length));
-  } else next = text + (text && !text.endsWith("\n") ? eol : "") + (text ? eol : "") + block + eol;
+  if (state !== "missing") {
+    const [start, end] = /** @type {[number, number]} */ (findOwn(text));
+    next = text.slice(0, start) + line + text.slice(end);
+  } else next = text + (text && !text.endsWith("\n") ? eol : "") + line + eol;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, Buffer.from(bom + next, /** @type {BufferEncoding} */ (encoding)));
-  return state === "outdated" ? "updated" : "added";
+  return state === "missing" ? "added" : "updated";
 }
 
+/**
+ * Whether zsh has completion turned on (compinit) once ~/.zshrc has run: nk's
+ * completion needs it. Asks zsh itself, which sees what frameworks and sourced
+ * files do. "on", "off", or null when zsh cannot be asked.
+ */
+export function zshCompletion(env = process.env, run = spawnSync) {
+  const result = run("zsh", ["-ic", "print -r -- nk-compdef=$+functions[compdef]"], { env, encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "ignore"] });
+  const found = /nk-compdef=(\d)/.exec(result.stdout ?? "");
+  return found ? (found[1] === "1" ? "on" : "off") : null;
+}
+
+export const COMPINIT_FIX = "autoload -Uz compinit && compinit";
+
 /** Writes nks into the given profiles and says what happened to each. */
-export function installInto(ctx, targets) {
+export function installInto(ctx, targets, { completion = zshCompletion } = {}) {
   for (const { shell, file } of targets) {
-    const done = installProfile(file, shell);
+    writeScript(ctx.paths.home, shell);
+    const done = installProfile(file, shell, ctx.paths.home, ctx.env.HOME);
     if (done === "current") ctx.info(`nks is already in ${file}`);
-    else ctx.ok(`${done === "added" ? "Added nks to" : "Updated nks in"} ${file}`);
+    else ctx.ok(`${done === "added" ? "Added nks to" : "Updated nks in"} ${file} (one line; the function is in ${scriptPath(ctx.paths.home, shell)})`);
+    if (shell === "zsh" && completion(ctx.env) === "off")
+      ctx.warn(`Tab completion for nk needs zsh's completion system, and nothing in ${file} turns it on\nAdd this line to ${file}, above nk's line: ${COMPINIT_FIX}`);
   }
   if (targets.length) ctx.info("Open a new terminal to use it: nks shows your workspaces, nks <name> goes to one");
 }
