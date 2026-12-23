@@ -118,13 +118,20 @@ test("profiles: the login shell's file elsewhere, what PowerShell says on Window
   assert.throws(() => profiles({ env: {}, platform: "linux", home, only: "cmd" }), /Unknown shell "cmd"/);
 });
 
-test("the profile line loads the function file, quoted for each shell, with $HOME where it fits", () => {
-  const userHome = "/home/me";
+function posixLines(userHome) {
   assert.equal(profileLine("zsh", "/home/me/nook", userHome), '[ -f "$HOME/nook/shell/nks.zsh" ] && . "$HOME/nook/shell/nks.zsh"  # nk shell-init');
   assert.equal(profileLine("bash", "/opt/nook $x", userHome), '[ -f "/opt/nook \\$x/shell/nks.bash" ] && . "/opt/nook \\$x/shell/nks.bash"  # nk shell-init');
   assert.equal(profileLine("fish", "/home/me/nook", userHome), 'test -f "$HOME/nook/shell/nks.fish"; and source "$HOME/nook/shell/nks.fish"  # nk shell-init');
+}
+
+test("the profile line loads the function file, quoted for each shell, with $HOME where it fits", () => {
+  const userHome = "/home/me";
+  // POSIX paths for the POSIX shells; Windows writes the same paths with backslashes.
+  if (process.platform !== "win32") posixLines(userHome);
+  const sep = process.platform === "win32" ? "\\" : "/";
   const ps = profileLine("powershell", "C:\\Users\\o'neil\\nook", userHome);
-  assert.equal(ps, `if (Test-Path -LiteralPath 'C:\\Users\\o''neil\\nook${process.platform === "win32" ? "\\" : "/"}shell${process.platform === "win32" ? "\\" : "/"}nks.ps1') { . 'C:\\Users\\o''neil\\nook${process.platform === "win32" ? "\\" : "/"}shell${process.platform === "win32" ? "\\" : "/"}nks.ps1' }  # nk shell-init`);
+  const file = `'C:\\Users\\o''neil\\nook${sep}shell${sep}nks.ps1'`;
+  assert.equal(ps, `if (Test-Path -LiteralPath ${file}) { . ${file} }  # nk shell-init`);
   // PowerShell reads its profile in the console's encoding: nk's line keeps to ASCII where the path does.
   assert.ok([...profileLine("powershell", "C:\\nook")].every((char) => char.charCodeAt(0) < 128));
 });
