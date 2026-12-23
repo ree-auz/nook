@@ -69,8 +69,8 @@ nk clean                    remove every workspace whose work is merged
 | Command | What it does |
 |---|---|
 | `nk init` | Register the current repository (once per repository; safe to rerun) |
-| `nk -b <name> [agent] [-p <prompt>] [-y]` | Create a workspace; start the agent if given (`-y` keeps a converted name without asking) |
-| `nk <name> [agent] [-p <prompt>]` | Open a workspace; start the agent if given |
+| `nk -b <name> [agent] [-p <prompt>] [-y]` | Create a workspace; start the agent if given (`-y` keeps a converted name without asking, `--no-hooks` runs no hook this time) |
+| `nk <name> [agent] [-p <prompt>]` | Open a workspace; start the agent if given (`--no-hooks` skips the open hook) |
 | `nk switch [<name>]` | Print a workspace's folder and do nothing else; without a name, choose it from a list (arrows, or type to filter) |
 | `nk shell-init --install` | Add one line to your shell's profile that loads `nks`: `nks` chooses a workspace and goes to its folder (`nk shell-init <shell>` only prints the function) |
 | `nk ls [--json] [--no-pr] [--timing]` | List workspaces: uncommitted changes, commits ahead of and behind the default branch, PR and CI (`--no-pr` does not ask GitHub; `--timing` says how long git and GitHub took) |
@@ -79,6 +79,7 @@ nk clean                    remove every workspace whose work is merged
 | `nk hooks` | The repository's `.nook` hooks: allowed, and tested since they last changed |
 | `nk hooks write [agent]` | Write the hooks from the repository's CI; with an agent, also starts it in the same folder to finish what CI could not tell |
 | `nk hooks test` | Run the hooks of the folder you are in, in a temporary workspace; fails if remove leaves anything behind |
+| `nk hooks run <create\|open\|remove> [<name>] [-n]` | Run one hook in an existing workspace, the one you are in when no name is given: after `--no-hooks`, or for a hook written after the workspace was made (`-n` shows the command and the `NOOK_*` values, and runs nothing). `create` must cope with running twice |
 | `nk forget [<short-name>]` | Stop knowing a repository: remove its registration and shared files; its folder and backups stay |
 | `nk doctor` | Check nk's tools (node, git, gh, docker, agents) without changing anything |
 | `nk doctor --workspace <name>` | Check one workspace: what a removal would touch, and what `nk clean` would do with it and why |

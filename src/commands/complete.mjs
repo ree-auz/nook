@@ -5,14 +5,14 @@ import { SHELL_NAMES } from "./shell-init.mjs";
 
 /** The options of each command, for completion. "" is nk <name> and nk -b <name>. */
 const OPTIONS = {
-  "": ["-b", "--prompt", "--repo", "--yes", "--untested", "--help", "--version"],
+  "": ["-b", "--prompt", "--repo", "--yes", "--untested", "--no-hooks", "--help", "--version"],
   init: ["--yes", "--allow-hooks", "--name"],
   ls: ["--json", "--no-pr", "--timing", "--repo"],
   switch: ["--repo"],
   "shell-init": ["--install"],
   rm: ["--dry-run", "--yes", "--repo", "--foreground"],
   clean: ["--dry-run", "--yes", "--repo", "--foreground"],
-  hooks: ["--repo"],
+  hooks: ["--repo", "--dry-run"],
   forget: ["--yes"],
   doctor: ["--workspace", "--repo"],
 };
@@ -53,7 +53,7 @@ export function candidates(ctx, before, current) {
   else if (command === "switch") found = positionals.length === 1 ? workspaceNames(ctx, repoFlag) : [];
   else if (command === "rm") found = workspaceNames(ctx, repoFlag, { main: false }).filter((name) => !positionals.includes(name));
   else if (command === "forget") found = positionals.length === 1 ? repos() : [];
-  else if (command === "hooks") found = positionals.length === 1 ? ["write", "test"] : positionals[1] === "write" && positionals.length === 2 ? Object.keys(ctx.config.agents ?? {}) : [];
+  else if (command === "hooks") found = hookWords(ctx, positionals, repoFlag);
   else if (command === "shell-init") found = positionals.length === 1 ? SHELL_NAMES : [];
   else if (known) found = [];
   // nk <name> <agent>, and nk -b <name> <agent>.
@@ -74,4 +74,14 @@ export function complete(ctx, [current = "=", ...before]) {
     /* Nothing to offer. */
   }
   return 0;
+}
+
+/** nk hooks <write|test|run>, the agent after write, and the event and workspace after run. */
+function hookWords(ctx, positionals, repoFlag) {
+  const [, action] = positionals;
+  if (positionals.length === 1) return ["write", "test", "run"];
+  if (action === "write" && positionals.length === 2) return Object.keys(ctx.config.agents ?? {});
+  if (action === "run" && positionals.length === 2) return ["create", "open", "remove"];
+  if (action === "run" && positionals.length === 3) return workspaceNames(ctx, repoFlag, { main: false });
+  return [];
 }

@@ -431,3 +431,39 @@ test("init points a template's Compose service addresses at this machine", (t) =
     "only services nk starts; the app built from the repository is not one",
   );
 });
+
+test("--no-hooks skips them; nk hooks run runs one later, in the workspace you are in or by name", (t) => {
+  const { home, repo, ws } = setup(t);
+  const run = (args, cwd = repo) => nk(args, { cwd, home });
+  assert.equal(run(["init", "--yes", "--allow-hooks"]).status, 0);
+
+  let r = run(["-b", "smoke", "--no-hooks"]);
+  assert.equal(r.status, 0, r.all);
+  assert.ok(!existsSync(join(ws, "hook-create.txt")) && !existsSync(join(ws, "hook-open.txt")), "no hook ran");
+  assert.match(r.err, /Hooks skipped \(create, open\); run one later with: nk hooks run create smoke, nk hooks run open smoke/);
+  assert.equal(run(["smoke", "--no-hooks"]).status, 0);
+  assert.ok(!existsSync(join(ws, "hook-open.txt")));
+
+  // -n shows what would run and runs nothing.
+  r = run(["hooks", "run", "create", "smoke", "-n"]);
+  assert.equal(r.status, 0, r.all);
+  assert.match(r.err, /Would run \.nook\/create\.mjs in /);
+  assert.match(r.err, /NOOK_WORKSPACE=smoke/);
+  assert.match(r.err, /Allowed: yes/);
+  assert.ok(!existsSync(join(ws, "hook-create.txt")));
+
+  // By name from the repository, then without a name from inside the workspace.
+  r = run(["hooks", "run", "create", "smoke"]);
+  assert.equal(r.status, 0, r.all);
+  assert.match(r.err, /create runs again in smoke/);
+  assert.match(readFileSync(join(ws, "hook-create.txt"), "utf8"), /^smoke\n/);
+  r = run(["hooks", "run", "open"], ws);
+  assert.equal(r.status, 0, r.all);
+  assert.match(readFileSync(join(ws, "hook-open.txt"), "utf8"), /open-(sh|cmd)/);
+
+  // Outside a workspace without a name, an unknown event, the main checkout: each says what to do.
+  assert.match(run(["hooks", "run", "open"]).err, /Not inside a workspace\n.*Next: nk hooks run open <name>/);
+  assert.match(run(["hooks", "run", "build", "smoke"]).err, /Usage: nk hooks run <create\|open\|remove>/);
+  assert.match(run(["hooks", "run", "open", "main"]).err, /is the main checkout of demo; hooks run in workspaces/);
+  assert.match(run(["hooks", "-n"]).err, /-n goes with nk hooks run/);
+});
