@@ -14,9 +14,44 @@ export function unpushedCommits(repo, branch, base) {
   return result.ok && result.out ? result.out.split(/\r?\n/) : [];
 }
 
+/** How many commits of the base branch the squash check reads, newest first. */
+const SQUASH_WINDOW = 500;
+
+/**
+ * How the work of `branch` is already in `base`, without asking GitHub, or
+ * null when it is not. Checked from cheap to dear, as worktrunk does:
+ * "ancestor": the branch is part of base (a merge, a fast-forward);
+ * "same content": both have the same files;
+ * "squash": merging the branch into base would change nothing, or the whole
+ *   branch's diff matches one commit of base (a squash merge);
+ * "rebased": every commit of the branch has an equal one in base (a rebase merge).
+ */
+export function mergedHow(repo, branch, base) {
+  const ref = `refs/heads/${branch}`;
+  if (!refExists(repo, ref)) return "ancestor";
+  const run = (args, input) => gitTry(args, { cwd: repo, input });
+  if (run(["merge-base", "--is-ancestor", ref, base]).ok) return "ancestor";
+  const tree = (rev) => run(["rev-parse", "--verify", "--quiet", `${rev}^{tree}`]).out;
+  const baseTree = tree(base);
+  if (!baseTree) return null;
+  if (tree(ref) === baseTree) return "same content";
+  // git 2.38 and later: the tree a merge would make, without touching any files.
+  const merged = run(["merge-tree", "--write-tree", "--no-messages", base, ref]);
+  if (merged.ok && merged.out.split(/\r?\n/)[0] === baseTree) return "squash";
+  const cherry = run(["cherry", base, ref]);
+  if (cherry.ok && cherry.out && cherry.out.split(/\r?\n/).every((line) => line.startsWith("-"))) return "rebased";
+  // Older git: the branch's whole diff, against each commit base made since they parted.
+  const fork = run(["merge-base", base, ref]).out;
+  if (!fork) return null;
+  const patchId = (text) => (text ? run(["patch-id", "--stable"], text).out : "");
+  const mine = patchId(run(["diff", fork, ref]).out).split(" ")[0];
+  if (!mine) return null;
+  const theirs = patchId(run(["log", "-p", "--no-merges", `-n${SQUASH_WINDOW}`, "--format=commit %H", `${fork}..${base}`]).out);
+  return theirs.split(/\r?\n/).some((line) => line.split(" ")[0] === mine) ? "squash" : null;
+}
+
 export function isMerged(repo, branch, base) {
-  if (!refExists(repo, `refs/heads/${branch}`)) return true;
-  return gitTry(["merge-base", "--is-ancestor", `refs/heads/${branch}`, base], { cwd: repo }).ok;
+  return mergedHow(repo, branch, base) !== null;
 }
 
 /** What a removal would lose: uncommitted changes, unpushed commits, unmerged branch. */
